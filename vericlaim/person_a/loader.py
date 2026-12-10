@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from person_a_ingestion import CLAIMS_PATH, DATA_ROOT, extract_claim_evidence
+from .extractors import CLAIMS_PATH, DATA_ROOT, extract_claim_evidence
 
 
 POLICIES_PATH = DATA_ROOT / "synthetic-dataset" / "policies.json"
@@ -287,7 +288,7 @@ def main() -> int:
         result = load_and_extract(args.claim_id, args.claims, args.policies)
     except (ValueError, KeyError) as exc:
         result = {"validation": {"status": "invalid_input", "errors": [str(exc)]}}
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, indent=2, ensure_ascii=False, default=asdict))
     successful = result["validation"]["status"] in {"validated", "validated_with_warnings"}
     return 0 if successful and "extraction_error" not in result else 2
 

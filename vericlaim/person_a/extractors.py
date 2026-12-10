@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from ..models import Evidence
 
-REPOSITORY_ROOT = Path(__file__).resolve().parent
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = REPOSITORY_ROOT / "data"
 CLAIMS_PATH = DATA_ROOT / "synthetic-dataset" / "claims.json"
 
@@ -47,25 +50,25 @@ def _evidence(
     claim_text: str,
     confidence: float,
     attributes: dict[str, Any],
-) -> dict[str, Any]:
-    return {
-        "evidence_id": evidence_id,
-        "source_type": source_type,
-        "source_ref": source_ref,
-        "claim": claim_text,
-        "confidence": confidence,
-        "attributes": attributes,
-    }
+) -> Evidence:
+    return Evidence(
+        evidence_id=evidence_id,
+        source_type=source_type,
+        source_ref=source_ref,
+        claim=claim_text,
+        confidence=confidence,
+        attributes=attributes,
+    )
 
 
-def extract_form_evidence(claim: dict[str, Any]) -> list[dict[str, Any]]:
+def extract_form_evidence(claim: dict[str, Any]) -> list[Evidence]:
     """Convert structured claim fields into EvidenceStore evidence records."""
     claim_id = str(claim.get("claim_id", "unknown"))
     incident = claim.get("incident") or {}
     if not isinstance(incident, dict):
         incident = {}
 
-    evidences: list[dict[str, Any]] = []
+    evidences: list[Evidence] = []
     fields = (
         ("date", "incident-date", "incident_date"),
         ("type", "incident-type", "incident_type"),
@@ -169,7 +172,7 @@ def _attachment_path(item: Any) -> str | None:
 def extract_estimate_evidence(
     claim: dict[str, Any],
     claims_path: Path = CLAIMS_PATH,
-) -> list[dict[str, Any]]:
+) -> list[Evidence]:
     """Read attached .txt or text-based PDF estimates and extract key fields."""
     claim_id = str(claim.get("claim_id", "unknown"))
     attachments = claim.get("attachments", [])
@@ -177,7 +180,7 @@ def extract_estimate_evidence(
         return []
 
     claim_root = claims_path.resolve().parent
-    evidences: list[dict[str, Any]] = []
+    evidences: list[Evidence] = []
     for attachment in attachments:
         relative_path = _attachment_path(attachment)
         if relative_path is None:
@@ -265,4 +268,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("claim_id", help="For example: CLM-SYN-001")
     args = parser.parse_args()
-    print(json.dumps(extract_claim_evidence(args.claim_id), indent=2, ensure_ascii=False))
+    print(
+        json.dumps(
+            extract_claim_evidence(args.claim_id),
+            indent=2,
+            ensure_ascii=False,
+            default=asdict,
+        )
+    )
