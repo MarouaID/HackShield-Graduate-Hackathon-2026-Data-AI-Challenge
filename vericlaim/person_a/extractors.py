@@ -8,6 +8,7 @@ EvidenceStore is validated against contracts/evidence-store.schema.json.
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import asdict
 from pathlib import Path
@@ -92,7 +93,7 @@ def extract_form_evidence(claim: dict[str, Any]) -> list[Evidence]:
     amount = claim.get("estimated_amount_eur")
     if amount is None:
         amount = incident.get("estimated_amount_eur")
-    if isinstance(amount, (int, float)):
+    if isinstance(amount, (int, float)) and not isinstance(amount, bool) and math.isfinite(amount):
         evidences.append(
             _evidence(
                 evidence_id="ev-form-estimated-amount",
@@ -201,6 +202,8 @@ def extract_estimate_evidence(
         )
         if amount_match:
             amount = float(amount_match.group(1).replace(",", "."))
+            if not math.isfinite(amount):
+                continue
             evidences.append(
                 _evidence(
                     evidence_id="ev-pdf-estimate-amount",
@@ -258,6 +261,98 @@ def extract_claim_evidence(
         "domain": "auto",
         "evidences": evidence,
     }
+
+
+def extract_image_evidence(
+    claim_id: str,
+    claims_path: Path = CLAIMS_PATH,
+    model_path: Path | None = None,
+    confidence_threshold: float = 0.25,
+) -> dict[str, Any]:
+    """Run an optional local Ultralytics damage model on image attachments.
+
+    This function never treats an SVG description or dataset annotation as a
+    model prediction. Without a trained checkpoint it reports that vision was
+    skipped, leaving the rest of the claim usable.
+    """
+    claim = find_claim(claim_id, claims_path)
+    image_items = []
+    unsupported_images = []
+    for item in claim.get("attachments", []):
+        relative_path = _attachment_path(item)
+        if not relative_path:
+            continue
+        if Path(relative_path).suffix.lower() == ".svg":
+            unsupported_images.append(relative_path)
+            continue
+        if Path(relative_path).suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+            continue
+        image_items.append((relative_path, _resolve_attachment(relative_path, claims_path.resolve().parent)))
+
+    if not image_items:
+        if unsupported_images:
+            return {
+                "status": "unsupported_image_format",
+                "evidences": [],
+                "errors": [
+                    "SVG demo illustrations are not analyzed by the photo model: "
+                    + ", ".join(unsupported_images)
+                ],
+            }
+        return {"status": "no_supported_images", "evidences": [], "errors": []}
+    if model_path is None or not model_path.is_file():
+        return {
+            "status": "model_unavailable",
+            "evidences": [],
+            "errors": ["No local trained image checkpoint was provided; image analysis was skipped."],
+        }
+
+    try:
+        from ultralytics import YOLO
+    except ImportError:
+        return {
+            "status": "model_unavailable",
+            "evidences": [],
+            "errors": ["Image analysis requires the optional vision dependencies; install requirements-vision.txt."],
+        }
+
+    model = YOLO(str(model_path))
+    evidences: list[Evidence] = []
+    errors: list[str] = []
+    for image_index, (relative_path, path) in enumerate(image_items, start=1):
+        try:
+            predictions = model.predict(
+                source=str(path), conf=confidence_threshold, verbose=False
+            )
+            result = predictions[0]
+            boxes = getattr(result, "boxes", None)
+            if boxes is None or len(boxes) == 0:
+                continue
+            for detection_index, box in enumerate(boxes, start=1):
+                class_index = int(box.cls.item())
+                label = result.names.get(class_index, str(class_index))
+                score = float(box.conf.item())
+                coords = [round(float(v), 2) for v in box.xyxy[0].tolist()]
+                evidence_id = f"ev-image-{image_index}-{detection_index}"
+                evidences.append(
+                    _evidence(
+                        evidence_id=evidence_id,
+                        source_type="image",
+                        source_ref=relative_path,
+                        claim_text=f"The image model detected {label} with confidence {score:.2f}.",
+                        confidence=max(0.0, min(1.0, score)),
+                        attributes={
+                            "damage_label": str(label),
+                            "bounding_box_xyxy": coords,
+                            "model": Path(model_path).name,
+                        },
+                    )
+                )
+        except (OSError, RuntimeError, ValueError, IndexError) as exc:
+            errors.append(f"{relative_path}: {exc}")
+
+    status = "extracted" if evidences else ("extraction_failed" if errors else "no_damage_detected")
+    return {"status": status, "evidences": evidences, "errors": errors}
 
 
 if __name__ == "__main__":

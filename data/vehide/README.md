@@ -45,3 +45,16 @@ data/vehide/
 ## Regle de demonstration
 
 Le cas `data/sample-claim/` reste le jeu minimal de demonstration, afin que le prototype fonctionne meme sans telecharger VehiDE. VehiDE sert ensuite a entrainer, tester ou mesurer l'agent de vision.
+
+## Preparation locale pour Person A
+
+Depuis la racine du depot, apres avoir telecharge et extrait le jeu dans ce dossier :
+
+```powershell
+python -m pip install -r requirements-vision.txt
+python -m vericlaim.person_a.prepare_vehide
+```
+
+Le script convertit les polygones VIA vers le format YOLO segmentation dans `data/vehide/processed/` et laisse les fichiers originaux intacts. Il imprime le nombre d'images et de polygones convertis. Si les noms/structures de fichiers ont change, il s'arrete avec un message expliquant le fichier attendu.
+
+Avant tout usage ou partage, verifiez les conditions de licence du jeu effectivement telecharge. Ne committez ni les photos, ni les annotations originales, ni le modele entraine.

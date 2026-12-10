@@ -15,6 +15,30 @@ Ce depot est le kit de depart des equipes. Il contient le sujet, le perimetre re
 7. Pour le workflow des branches et les acces directs, suivre [COLLABORATION.md](COLLABORATION.md).
 8. Pour les resultats et metriques a fournir, suivre [RESULTS_EXPECTATIONS.md](RESULTS_EXPECTATIONS.md).
 
+### Partie A : charger un sinistre et extraire ses preuves
+
+Depuis la racine du depot, installer les dependances et lancer un des quatre cas :
+
+```powershell
+python -m pip install -r requirements.txt
+python -m vericlaim CLM-SYN-001
+```
+
+Le resultat JSON contient la validation du dossier, la police chargee et les preuves extraites du formulaire et du devis. Pour executer les quatre cas, remplacer l'identifiant par `CLM-SYN-002`, `CLM-SYN-003` ou `CLM-SYN-004`. Un dossier invalide affiche son etat et ses erreurs au lieu de les masquer.
+
+#### Analyse photo locale avec VehiDE (optionnelle)
+
+L'analyse photo exige les photos/annotations VehiDE telechargees localement et un checkpoint entraine. Les SVG de demonstration ne sont pas des photos et ne sont pas presentes comme des predictions du modele.
+
+```powershell
+python -m pip install -r requirements-vision.txt
+python -m vericlaim.person_a.prepare_vehide
+python -m vericlaim.person_a.train_vehide --epochs 20
+python -m vericlaim CLM-SYN-001 --image-model runs/vehide/damage-segmentation/weights/best.pt
+```
+
+Les images preparees, poids du modele et sorties d'entrainement restent locaux et sont exclus de Git. Le temps d'entrainement depend fortement de l'ordinateur; en l'absence de checkpoint, les autres extractions restent utilisables et l'etat d'analyse photo explique pourquoi elle a ete ignoree.
+
 ## Travail demande aux equipes
 
 Construire un prototype qui transforme un dossier de sinistre automobile en decision exploitable et verifiable.
