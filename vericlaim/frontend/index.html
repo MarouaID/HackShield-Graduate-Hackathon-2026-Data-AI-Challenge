@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <title>AXA Maroc | Suivi de sinistre</title>
+  <title>NeuraX | VeriClaim</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="site-header">
-    <a class="axa-brand" href="#top" aria-label="AXA Maroc accueil">
-      <span class="axa-mark"><b>AXA</b><i></i></span>
+    <a class="neurax-brand" href="#top" aria-label="NeuraX accueil">
+      <span class="neurax-mark" aria-hidden="true"><b>N</b><i>X</i><em></em></span>
       <span class="brand-divider"></span>
-      <span class="brand-name">Mon espace</span>
+      <span class="brand-lockup"><strong>NeuraX</strong><small>VERICLAIM</small></span>
     </a>
     <nav class="site-nav" aria-label="Navigation client">
       <a href="#suivi">Mon espace</a><a href="#pieces">Mes documents</a><a href="#aide">Besoin d’aide ?</a>
@@ -21,7 +21,7 @@
   </header>
 
   <main id="top" class="page-wrap">
-    <div class="concept-note"><span>CONCEPT VERICLAIM</span><span>Prototype NeuraX pour AXA Maroc · Données fictives</span></div>
+    <div class="concept-note"><span>VERICLAIM · NEURAX</span><span>Concept de service pour AXA Maroc · Données fictives</span></div>
 
     <section class="intro-row">
       <div>
@@ -72,7 +72,7 @@
       <div class="jury-summary-grid"><div><span>ÉTAT DU MOTEUR</span><strong id="engine-status">—</strong></div><div><span>ATTENDU DU TEST</span><strong id="expected-route">—</strong></div><div><span>RISQUE DE RÉFÉRENCE</span><strong id="expected-risk">—</strong></div><div><span>TEMPS DE CHARGEMENT</span><strong id="latency">—</strong></div></div>
       <div class="jury-columns"><div><div class="jury-subhead"><div><p class="eyebrow">EVIDENCESTORE · ÉTAPE A</p><h3>Preuves structurées</h3></div><div class="jury-controls"><input type="search" id="evidence-search" placeholder="Filtrer les preuves" aria-label="Filtrer les preuves"><button id="json-open">Voir le JSON</button></div></div><div id="evidence-list" class="jury-evidence-list"></div><div id="evidence-empty" class="jury-empty hidden">Aucune preuve ne correspond à ce filtre.</div></div><div class="jury-side"><div class="audit-card"><p class="eyebrow">CONTRÔLE STRUCTUREL</p><h3>Traçabilité</h3><p>Vérifie le format et l’unicité des identifiants, les sources, les confiances et les clauses de référence.</p><button id="audit-button">Lancer le contrôle</button><div id="audit-result" class="audit-result hidden" role="status"></div><small>Ce contrôle ne valide pas automatiquement que le texte de chaque preuve soutient son interprétation.</small></div><div class="clause-card"><p class="eyebrow">POLICE SYNTHÉTIQUE</p><h3>Clauses de référence du test</h3><div id="clause-tags"></div><small>Le RAG doit retrouver et justifier ces clauses à partir du contrat.</small></div></div></div>
     </section>
-    <footer class="site-footer"><div class="footer-brand"><span class="axa-mini">AXA<i></i></span><span>Concept de démonstration VeriClaim</span></div><span>Prototype NeuraX · HackShield 2026 · Données synthétiques</span></footer>
+    <footer class="site-footer"><div class="footer-brand"><span class="neurax-mini">NeuraX</span><span>VeriClaim · Concept de démonstration</span></div><span>Proposition NeuraX pour AXA Maroc · HackShield 2026 · Données synthétiques</span></footer>
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
