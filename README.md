@@ -39,6 +39,16 @@ python -m vericlaim CLM-SYN-001 --image-model runs/vehide/damage-segmentation/we
 
 Les images preparees, poids du modele et sorties d'entrainement restent locaux et sont exclus de Git. Le temps d'entrainement depend fortement de l'ordinateur; en l'absence de checkpoint, les autres extractions restent utilisables et l'etat d'analyse photo explique pourquoi elle a ete ignoree.
 
+### Interface de démonstration
+
+Le tableau de bord local utilise uniquement la bibliothèque standard Python; aucun compte, service cloud ou dépendance JavaScript n'est nécessaire.
+
+```powershell
+python -m vericlaim.web
+```
+
+Ouvrir ensuite `http://127.0.0.1:8000`. L'interface permet de parcourir les quatre dossiers, filtrer et inspecter les preuves, consulter la police, vérifier les identifiants de traçabilité et copier la sortie JSON de l'étape A. La référence de test fournie est séparée de la sortie réelle du prototype. Le moteur RAG, le calcul fraude, l'arbitre et la lettre ne sont pas simulés et restent à connecter. Utiliser `Ctrl+C` dans le terminal pour arrêter le serveur.
+
 ## Travail demande aux equipes
 
 Construire un prototype qui transforme un dossier de sinistre automobile en decision exploitable et verifiable.

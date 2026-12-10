@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7fb">
+  <title>VeriClaim | AXA HackShield</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="VeriClaim accueil">
+        <span class="brand-mark"><span></span></span>
+        <span><strong>VeriClaim</strong><small>NEURAX · HACKSHIELD</small></span>
+      </a>
+
+      <div class="workspace-label">ESPACE DE TRAVAIL</div>
+      <nav class="main-nav" aria-label="Navigation principale">
+        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">▦</span>Vue d’ensemble</button>
+        <button class="nav-item" data-view="claims"><span class="nav-icon">▤</span>Dossiers sinistres <span class="nav-count" id="nav-count">4</span></button>
+        <button class="nav-item" data-view="traceability"><span class="nav-icon">⌁</span>Traçabilité</button>
+      </nav>
+
+      <div class="queue-heading"><span>CAS SYNTHÉTIQUES</span><span class="live-dot"></span></div>
+      <div class="case-list" id="case-list" aria-label="Choisir un dossier"></div>
+
+      <div class="sidebar-bottom">
+        <div class="privacy-note"><span class="lock-icon">▣</span><div><strong>Données de démonstration</strong><small>Aucune donnée client réelle</small></div></div>
+        <div class="user-row"><div class="avatar">NX</div><div><strong>Équipe NeuraX</strong><small>Prototype hackathon</small></div><span class="user-menu">···</span></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="crumbs"><span>Sinistres</span><span class="crumb-sep">/</span><strong>Centre de décision</strong></div>
+        <div class="top-actions"><span class="environment-pill"><i></i>ENVIRONNEMENT DÉMO</span><button class="icon-button" id="refresh-btn" title="Rafraîchir le dossier" aria-label="Rafraîchir">↻</button><div class="top-avatar">NX</div></div>
+      </header>
+
+      <div class="page-content">
+        <section class="page-heading">
+          <div><div class="eyebrow">GESTION INTELLIGENTE DES SINISTRES AUTO</div><h1>Centre de décision</h1><p>Analysez les pièces, inspectez les preuves et suivez chaque étape du dossier.</p></div>
+          <button class="button button-secondary" id="json-open"><span class="button-icon">{ }</span>Voir l’EvidenceStore</button>
+        </section>
+
+        <section class="stats-grid" aria-label="Indicateurs du dossier sélectionné">
+          <article class="stat-card"><div class="stat-top"><span>Dossier actif</span><span class="stat-icon blue">▤</span></div><strong id="stat-claim">—</strong><small id="stat-date">Sélectionnez un cas</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Validation des entrées</span><span class="stat-icon green">✓</span></div><strong id="stat-validation">—</strong><small id="stat-attachment-count">Pièces vérifiées</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Preuves structurées</span><span class="stat-icon violet">⌁</span></div><strong id="stat-evidence">—</strong><small>Dans l’EvidenceStore</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Montant déclaré</span><span class="stat-icon amber">€</span></div><strong id="stat-amount">—</strong><small>Selon le formulaire</small></article>
+        </section>
+
+        <div class="content-grid">
+          <div class="left-column">
+            <section class="panel case-panel">
+              <div class="panel-heading case-title-row">
+                <div><div class="case-id-line"><span class="case-id" id="case-id">Chargement…</span><span class="status-chip" id="case-status">—</span></div><h2 id="case-title">Dossier de sinistre</h2><p id="case-description">Les détails apparaîtront ici.</p></div>
+                <div class="amount-block"><small>ESTIMATION DÉCLARÉE</small><strong id="headline-amount">—</strong><span id="incident-date">—</span></div>
+              </div>
+              <div class="case-meta" id="case-meta"></div>
+            </section>
+
+            <section class="panel attachments-panel">
+              <div class="panel-heading compact"><div><div class="section-kicker">PIÈCES FOURNIES</div><h2>Documents et médias</h2></div><span class="attachment-count" id="attachment-summary">—</span></div>
+              <div class="attachment-list" id="attachment-list"></div>
+            </section>
+
+            <section class="panel evidence-panel" id="evidence-panel">
+              <div class="panel-heading evidence-heading"><div><div class="section-kicker">ESPACE DE PREUVES</div><h2>Éléments analysés</h2><p>Chaque conclusion renvoie à sa source et à son niveau de confiance.</p></div><div class="evidence-tools"><label class="search-box"><span>⌕</span><input id="evidence-search" type="search" placeholder="Rechercher une preuve…" aria-label="Rechercher une preuve"></label><button class="filter-button" id="source-filter">Toutes les sources <span>⌄</span></button></div></div>
+              <div class="source-chips" id="source-chips"></div>
+              <div class="evidence-list" id="evidence-list" aria-live="polite"></div>
+              <div class="empty-state hidden" id="evidence-empty">Aucune preuve ne correspond à ce filtre.</div>
+            </section>
+          </div>
+
+          <aside class="right-column">
+            <section class="decision-card">
+              <div class="decision-card-top"><span class="decision-symbol">◷</span><span class="pending-pill">EN INTÉGRATION</span></div>
+              <div class="section-kicker light">MOTEUR D’ARBITRAGE</div>
+              <h2>Décision en attente</h2>
+              <p id="decision-message">Le moteur de décision n’est pas encore connecté à l’interface.</p>
+              <div class="decision-divider"></div>
+              <div class="reference-label"><span class="reference-dot"></span>RÉFÉRENCE DU TEST SYNTHÉTIQUE</div>
+              <div class="reference-result"><strong id="reference-route">—</strong><span id="reference-risk">—</span></div>
+              <small class="reference-note">Résultat attendu du jeu de test, pas une décision calculée par le prototype.</small>
+            </section>
+
+            <section class="panel pipeline-panel">
+              <div class="panel-heading compact"><div><div class="section-kicker">SUIVI DU TRAITEMENT</div><h2>Étapes du dossier</h2></div><span class="pipeline-count">01 / 05</span></div>
+              <div class="pipeline-list" id="pipeline-list"></div>
+            </section>
+
+            <section class="panel policy-panel">
+              <div class="panel-heading compact"><div><div class="section-kicker">CONTRAT ASSOCIÉ</div><h2>Police d’assurance</h2></div><span class="policy-icon">▧</span></div>
+              <div class="policy-id" id="policy-id">—</div>
+              <div class="policy-details" id="policy-details"></div>
+              <div class="reference-citations"><span>CLAUSES ATTENDUES AU TEST</span><div id="reference-citations"></div></div>
+              <small class="reference-note">Ces clauses sont la référence du dataset ; le RAG doit encore les retrouver et les justifier.</small>
+            </section>
+
+            <button class="button button-primary full-width" id="audit-btn"><span>✓</span>Vérifier la traçabilité</button>
+            <div class="audit-result hidden" id="audit-result" role="status"></div>
+          </aside>
+        </div>
+        <footer class="page-footer"><span>VeriClaim <b>·</b> Prototype de recherche</span><span>Les résultats affichés sont issus de données fictives.</span></footer>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="modal-backdrop hidden" id="json-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal"><div class="modal-header"><div><div class="section-kicker">SORTIE STRUCTURÉE · ÉTAPE A</div><h2 id="modal-title">Preuves extraites du dossier</h2></div><button class="icon-button" id="modal-close" aria-label="Fermer">×</button></div><p class="modal-copy">Cette sortie contient les preuves extraites. Les champs fraude et cohérence du contrat complet seront ajoutés par les modules en aval. Les pièces brutes ne sont pas incluses.</p><pre id="json-output"></pre><div class="modal-actions"><button class="button button-secondary" id="copy-json">Copier le JSON</button><button class="button button-primary" id="modal-done">Terminé</button></div></div>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
