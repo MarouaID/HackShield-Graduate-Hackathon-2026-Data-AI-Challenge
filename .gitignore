@@ -6,6 +6,8 @@ __pycache__/
 .next/
 node_modules/
 data/raw/
+data/local-demo/
+.local-demo/
 data/vehide/processed/
 *.pt
 runs/

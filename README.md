@@ -39,15 +39,17 @@ python -m vericlaim CLM-SYN-001 --image-model runs/vehide/damage-segmentation/we
 
 Les images preparees, poids du modele et sorties d'entrainement restent locaux et sont exclus de Git. Le temps d'entrainement depend fortement de l'ordinateur; en l'absence de checkpoint, les autres extractions restent utilisables et l'etat d'analyse photo explique pourquoi elle a ete ignoree.
 
-### Portail client de démonstration
+### Portails client et gestionnaire (démo locale)
 
-Le tableau de bord local utilise uniquement la bibliothèque standard Python; aucun compte, service cloud ou dépendance JavaScript n'est nécessaire.
+Le serveur utilise la bibliothèque standard Python. La page de connexion est le premier écran et redirige selon le rôle. Comptes de démonstration : `client@neurax.demo` / `client-demo` et `admin@neurax.demo` / `admin-demo`.
 
 ```powershell
 python -m vericlaim.web
 ```
 
-Ouvrir ensuite `http://127.0.0.1:8000`. Le portail présente le suivi client du sinistre et les pièces reçues. Le bouton `Mode jury` ouvre la vue technique : preuves, contrôle structurel et sortie JSON de l'étape A. La référence de test est séparée de la sortie réelle du prototype. Le moteur RAG, le calcul fraude, l'arbitre et la lettre ne sont pas simulés et restent à connecter. Utiliser `Ctrl+C` dans le terminal pour arrêter le serveur.
+Ouvrir ensuite `http://127.0.0.1:8000`. Le client peut déclarer un sinistre, joindre des photos/documents et suivre l'état. La partie A valide le formulaire et les pièces, extrait les preuves formulaire/devis et tente l'analyse photo si un modèle local est configuré. Le gestionnaire voit les résultats et les erreurs dans sa file; une pièce manquante, une extraction impossible ou une image non analysée envoie le dossier en revue humaine. Les pièces sont stockées dans `data/local-demo/` et les soumissions dans `.local-demo/`, tous deux exclus de Git.
+
+Cette authentification est réservée à la démonstration locale; n'utilise aucune donnée réelle. Le RAG, le score de fraude, l'arbitre et la décision finale de la partie B ne sont pas branchés : un dossier `ready_for_admin` signifie que l'extraction de la partie A est prête pour le gestionnaire, pas qu'une décision d'assurance a été calculée. Les noms internes `estimated_amount_eur` et `repair_estimate_amount_eur` deviennent `amount_eur`, et `repair_zone` devient `zone`, avant la création des objets Evidence. Utiliser `Ctrl+C` dans le terminal pour arrêter le serveur.
 
 ## Travail demande aux equipes
 

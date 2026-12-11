@@ -21,6 +21,22 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = REPOSITORY_ROOT / "data"
 CLAIMS_PATH = DATA_ROOT / "synthetic-dataset" / "claims.json"
 
+# Extractors may use precise local names internally. EvidenceStore uses the
+# shared project vocabulary shown in data/sample-claim/expected-evidence-store.json.
+EVIDENCE_ATTRIBUTE_ALIASES = {
+    "estimated_amount_eur": "amount_eur",
+    "repair_estimate_amount_eur": "amount_eur",
+    "repair_zone": "zone",
+}
+
+
+def normalize_evidence_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
+    """Translate extractor-specific attribute names to the shared contract names."""
+    return {
+        EVIDENCE_ATTRIBUTE_ALIASES.get(name, name): value
+        for name, value in attributes.items()
+    }
+
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
@@ -58,7 +74,7 @@ def _evidence(
         source_ref=source_ref,
         claim=claim_text,
         confidence=confidence,
-        attributes=attributes,
+        attributes=normalize_evidence_attributes(attributes),
     )
 
 
@@ -66,6 +82,7 @@ def extract_form_evidence(claim: dict[str, Any]) -> list[Evidence]:
     """Convert structured claim fields into EvidenceStore evidence records."""
     claim_id = str(claim.get("claim_id", "unknown"))
     incident = claim.get("incident") or {}
+    form_source = str(claim.get("_source_ref", "claims.json"))
     if not isinstance(incident, dict):
         incident = {}
 
@@ -83,7 +100,7 @@ def extract_form_evidence(claim: dict[str, Any]) -> list[Evidence]:
             _evidence(
                 evidence_id=f"ev-form-{id_suffix}",
                 source_type="form",
-                source_ref=f"claims.json#{claim_id}/incident/{field_name}",
+                source_ref=f"{form_source}#{claim_id}/incident/{field_name}",
                 claim_text=f"The claim form reports {field_name.replace('_', ' ')}: {value}.",
                 confidence=1.0,
                 attributes={attribute_name: value},
@@ -98,7 +115,7 @@ def extract_form_evidence(claim: dict[str, Any]) -> list[Evidence]:
             _evidence(
                 evidence_id="ev-form-estimated-amount",
                 source_type="form",
-                source_ref=f"claims.json#{claim_id}/estimated_amount_eur",
+                source_ref=f"{form_source}#{claim_id}/estimated_amount_eur",
                 claim_text=f"The claim form reports an estimated amount of {amount:g} EUR.",
                 confidence=1.0,
                 attributes={"estimated_amount_eur": amount},
@@ -119,7 +136,7 @@ def extract_form_evidence(claim: dict[str, Any]) -> list[Evidence]:
             _evidence(
                 evidence_id="ev-form-repair-estimate-missing",
                 source_type="form",
-                source_ref=f"claims.json#{claim_id}/attachments",
+                source_ref=f"{form_source}#{claim_id}/attachments",
                 claim_text="No repair estimate document is listed among the claim attachments.",
                 confidence=1.0,
                 attributes={"repair_estimate_attached": False},

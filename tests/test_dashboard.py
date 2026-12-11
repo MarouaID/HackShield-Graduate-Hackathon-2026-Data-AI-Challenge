@@ -3,8 +3,31 @@
 from __future__ import annotations
 
 import unittest
+import base64
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
-from vericlaim.web import get_case_payload, list_case_summaries
+from vericlaim.web import (
+    DATA_ROOT,
+    VeriClaimHandler,
+    get_case_payload,
+    list_case_summaries,
+)
+
+
+class _SubmissionHarness:
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+        self.response = None
+
+    def _read_json(self) -> dict:
+        return self.payload
+
+    def _json(self, status: int, payload: dict) -> None:
+        self.response = (status, payload)
+
+    _public_submission = VeriClaimHandler._public_submission
 
 
 class DashboardTests(unittest.TestCase):
@@ -23,6 +46,54 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("resolved_path", str(payload))
         self.assertIn("C-01", payload["contract_clause_ids"])
         self.assertIn("C-05", payload["contract_clause_ids"])
+
+    def _submit_synthetic_claim(self, include_image: bool = False) -> dict:
+        text = "Repair total: 1450 EUR\nRepair zone: left front door\n"
+        files = [{
+            "filename": "estimate.txt",
+            "content_base64": base64.b64encode(text.encode()).decode(),
+        }]
+        if include_image:
+            files.append({
+                "filename": "damage.jpg",
+                "content_base64": base64.b64encode(b"synthetic image placeholder").decode(),
+            })
+        payload = {
+            "incident_date": "2026-11-17",
+            "incident_type": "collision",
+            "policy_id": "POL-SYN-AUTO-001",
+            "estimated_amount_eur": "1450",
+            "description": "Synthetic side impact for the demo.",
+            "files": files,
+        }
+        harness = _SubmissionHarness(payload)
+        saved = {}
+        with tempfile.TemporaryDirectory(dir=DATA_ROOT) as temporary:
+            temp_root = Path(temporary)
+            with patch("vericlaim.web.UPLOADS_DIR", temp_root), patch(
+                "vericlaim.web.LOCAL_STATE_DIR", temp_root / "state"
+            ), patch("vericlaim.web.SUBMISSIONS_PATH", temp_root / "state" / "submissions.json"), patch(
+                "vericlaim.web._save_submissions",
+                side_effect=lambda rows: saved.update(record=rows[0].copy()),
+            ):
+                VeriClaimHandler._create_submission(harness, {"email": "client@neurax.demo"})
+        self.assertIsNotNone(harness.response)
+        self.assertEqual(harness.response[0], 201, harness.response)
+        return harness._public_submission(saved["record"], client_view=False)
+
+    def test_clean_uploaded_form_and_estimate_are_sent_to_admin_as_part_a_evidence(self) -> None:
+        claim = self._submit_synthetic_claim()
+        self.assertEqual(claim["status"], "ready_for_admin")
+        self.assertTrue(any(item["evidence_id"] == "ev-pdf-estimate-amount" for item in claim["evidence_store"]["evidences"]))
+        attrs = [item["attributes"] for item in claim["evidence_store"]["evidences"]]
+        self.assertTrue(any(item.get("amount_eur") == 1450.0 for item in attrs))
+        self.assertTrue(any(item.get("zone") == "left front door" for item in attrs))
+        self.assertEqual(claim["attachments"][0]["filename"], "estimate.txt")
+
+    def test_photo_without_local_model_is_flagged_for_human_review(self) -> None:
+        claim = self._submit_synthetic_claim(include_image=True)
+        self.assertEqual(claim["status"], "needs_human_review")
+        self.assertTrue(any("checkpoint" in reason.lower() or "model" in reason.lower() for reason in claim["human_review_reasons"]))
 
 
 if __name__ == "__main__":

@@ -46,6 +46,15 @@ class PersonAPipelineTests(unittest.TestCase):
         self.assertIn("claim_case", result)
         self.assertTrue(result["errors"])
 
+    def test_internal_document_fields_are_normalized_to_evidence_contract_names(self) -> None:
+        extracted = extract_claim_evidence("CLM-SYN-001")
+        by_id = {evidence.evidence_id: evidence for evidence in extracted["evidences"]}
+        self.assertEqual(by_id["ev-form-estimated-amount"].attributes["amount_eur"], 1850)
+        self.assertEqual(by_id["ev-pdf-estimate-amount"].attributes["amount_eur"], 1850.0)
+        self.assertEqual(by_id["ev-pdf-estimate-damage-zone"].attributes["zone"], "aile avant gauche et portiere avant gauche")
+        self.assertNotIn("repair_estimate_amount_eur", by_id["ev-pdf-estimate-amount"].attributes)
+        self.assertNotIn("repair_zone", by_id["ev-pdf-estimate-damage-zone"].attributes)
+
 
 if __name__ == "__main__":
     unittest.main()

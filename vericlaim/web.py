@@ -3,21 +3,98 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import hashlib
 import json
+import os
 import re
+import secrets
+import threading
 import time
+import uuid
 from dataclasses import asdict, is_dataclass
+from datetime import datetime, timezone
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
-from .person_a.extractors import CLAIMS_PATH, DATA_ROOT
-from .person_a.loader import POLICIES_PATH, load_and_extract, read_json
+from .person_a.extractors import (
+    CLAIMS_PATH,
+    DATA_ROOT,
+    extract_estimate_evidence,
+    extract_form_evidence,
+    extract_image_evidence,
+)
+from .person_a.loader import (
+    POLICIES_PATH,
+    load_and_extract,
+    read_json,
+    validate_bundle,
+)
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
 EXPECTED_PATH = DATA_ROOT / "synthetic-dataset" / "expected-results.json"
 CONTRACT_PATH = DATA_ROOT / "synthetic-dataset" / "contracts" / "auto-policy-synthetic.md"
+LOCAL_STATE_DIR = Path(__file__).resolve().parents[1] / ".local-demo"
+UPLOADS_DIR = DATA_ROOT / "local-demo"
+SUBMISSIONS_PATH = LOCAL_STATE_DIR / "submissions.json"
+MAX_REQUEST_BYTES = 18 * 1024 * 1024
+MAX_FILE_BYTES = 4 * 1024 * 1024
+MAX_FILES = 8
+SESSION_SECONDS = 4 * 60 * 60
+SESSION_LOCK = threading.RLock()
+SESSIONS: dict[str, dict] = {}
+SUBMISSIONS_LOCK = threading.RLock()
+DEMO_USERS = {
+    os.environ.get("VERICLAIM_CLIENT_EMAIL", "client@neurax.demo").lower(): {
+        "role": "client",
+        "password": os.environ.get("VERICLAIM_CLIENT_PASSWORD", "client-demo"),
+    },
+    os.environ.get("VERICLAIM_ADMIN_EMAIL", "admin@neurax.demo").lower(): {
+        "role": "admin",
+        "password": os.environ.get("VERICLAIM_ADMIN_PASSWORD", "admin-demo"),
+    },
+}
+UPLOAD_TYPES = {
+    ".pdf": "pdf", ".txt": "pdf", ".png": "image", ".jpg": "image",
+    ".jpeg": "image", ".webp": "image", ".svg": "image",
+}
+
+
+def _password_digest(password: str) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), b"vericlaim-local-demo", 160_000)
+
+
+def _load_submissions() -> list[dict]:
+    with SUBMISSIONS_LOCK:
+        if not SUBMISSIONS_PATH.exists():
+            return []
+        try:
+            rows = json.loads(SUBMISSIONS_PATH.read_text(encoding="utf-8"))
+            return rows if isinstance(rows, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+
+def _save_submissions(rows: list[dict]) -> None:
+    LOCAL_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = SUBMISSIONS_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(SUBMISSIONS_PATH)
+
+
+def _session_payload(session: dict | None) -> dict:
+    if not session:
+        return {"authenticated": False}
+    return {
+        "authenticated": True,
+        "role": session["role"],
+        "email": session["email"],
+        "csrf_token": session["csrf_token"],
+    }
 
 
 def _json_value(value):
@@ -114,6 +191,8 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(body)
 
@@ -121,9 +200,273 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send(status, body, "application/json; charset=utf-8")
 
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length < 1 or length > MAX_REQUEST_BYTES:
+            raise ValueError("Request body is empty or exceeds the 18 MB demo limit.")
+        try:
+            value = json.loads(self.rfile.read(length))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError("Request body must be valid JSON.") from exc
+        if not isinstance(value, dict):
+            raise ValueError("Request body must be a JSON object.")
+        return value
+
+    def _session(self) -> dict | None:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+        except Exception:
+            return None
+        morsel = cookie.get("vericlaim_session")
+        if not morsel:
+            return None
+        token = morsel.value
+        with SESSION_LOCK:
+            session = SESSIONS.get(token)
+            if session and session["expires_at"] > time.time():
+                return session
+            SESSIONS.pop(token, None)
+        return None
+
+    def _require_role(self, role: str | None = None) -> dict | None:
+        session = self._session()
+        if session and (role is None or session["role"] == role):
+            return session
+        self._json(401 if not session else 403, {"error": "Authentication or role access required."})
+        return None
+
+    def _same_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        return not origin or origin == f"http://{self.headers.get('Host', '')}"
+
+    def _require_csrf(self, session: dict) -> bool:
+        if not self._same_origin() or not secrets.compare_digest(
+            self.headers.get("X-CSRF-Token", ""), session["csrf_token"]
+        ):
+            self._json(403, {"error": "Request origin or CSRF token is invalid."})
+            return False
+        return True
+
+    def _set_session_cookie(self, token: str, max_age: int) -> None:
+        self.send_header(
+            "Set-Cookie",
+            f"vericlaim_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}",
+        )
+
+    def _public_submission(self, item: dict, client_view: bool) -> dict:
+        result = {
+            "claim_id": item["claim_id"],
+            "policy_id": item.get("policy_id"),
+            "incident_date": item["incident_date"],
+            "incident_type": item["incident_type"],
+            "description": item["description"],
+            "estimated_amount_eur": item["estimated_amount_eur"],
+            "status": item["status"],
+            "status_message": item.get("status_message", ""),
+            "created_at": item["created_at"],
+            "attachments": [
+                {"filename": file["filename"], "type": file["type"], "size_bytes": file["size_bytes"]}
+                for file in item["attachments"]
+            ],
+        }
+        if not client_view:
+            result.update({
+                "owner_email": item["owner_email"],
+                "validation": item["validation"],
+                "evidence_store": item["evidence_store"],
+                "image_analysis": item["image_analysis"],
+                "human_review_reasons": item["human_review_reasons"],
+                "decision_status": "not_integrated",
+            })
+        return result
+
+    def _handle_login(self) -> None:
+        if not self._same_origin():
+            self._json(403, {"error": "Cross-origin login is not allowed."})
+            return
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        email = str(payload.get("email", "")).strip().lower()
+        password = str(payload.get("password", ""))
+        account = DEMO_USERS.get(email)
+        supplied = _password_digest(password)
+        expected = _password_digest(account["password"] if account else secrets.token_urlsafe(24))
+        if not account or not secrets.compare_digest(supplied, expected):
+            self._json(401, {"error": "Adresse e-mail ou mot de passe incorrect."})
+            return
+        token = secrets.token_urlsafe(32)
+        session = {
+            "email": email,
+            "role": account["role"],
+            "csrf_token": secrets.token_urlsafe(24),
+            "expires_at": time.time() + SESSION_SECONDS,
+        }
+        with SESSION_LOCK:
+            SESSIONS[token] = session
+        body = json.dumps(_session_payload(session), ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self._set_session_cookie(token, SESSION_SECONDS)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _create_submission(self, session: dict) -> None:
+        try:
+            payload = self._read_json()
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
+            return
+        files = payload.get("files", [])
+        if not isinstance(files, list) or len(files) > MAX_FILES:
+            self._json(400, {"error": f"Provide at most {MAX_FILES} files."})
+            return
+        claim_id = "CLM-NX-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(2).upper()
+        claim_dir = UPLOADS_DIR / claim_id
+        claim_dir.mkdir(parents=True, exist_ok=False)
+        attachments: list[dict] = []
+        total_size = 0
+        try:
+            for index, item in enumerate(files, start=1):
+                if not isinstance(item, dict):
+                    raise ValueError("Each upload must contain a filename and base64 data.")
+                original_name = Path(str(item.get("filename", ""))).name
+                suffix = Path(original_name).suffix.lower()
+                if not original_name or suffix not in UPLOAD_TYPES:
+                    raise ValueError(f"Unsupported file type: {original_name or 'unnamed'}")
+                encoded = str(item.get("content_base64", ""))
+                if "," in encoded and encoded.startswith("data:"):
+                    encoded = encoded.split(",", 1)[1]
+                try:
+                    content = base64.b64decode(encoded, validate=True)
+                except (binascii.Error, ValueError) as exc:
+                    raise ValueError(f"Invalid upload encoding for {original_name}.") from exc
+                if not content or len(content) > MAX_FILE_BYTES:
+                    raise ValueError(f"{original_name} is empty or exceeds 4 MB.")
+                total_size += len(content)
+                if total_size > 12 * 1024 * 1024:
+                    raise ValueError("Combined uploads exceed the 12 MB demo limit.")
+                stored_name = f"piece-{index:02d}{suffix}"
+                (claim_dir / stored_name).write_bytes(content)
+                attachments.append({
+                    "type": UPLOAD_TYPES[suffix],
+                    "path": stored_name,
+                    "filename": original_name,
+                    "size_bytes": len(content),
+                })
+
+            incident_date = str(payload.get("incident_date", ""))
+            incident_type = str(payload.get("incident_type", ""))
+            description = str(payload.get("description", "")).strip()
+            amount = float(payload.get("estimated_amount_eur", 0))
+            policy_id = str(payload.get("policy_id", ""))
+            claim = {
+                "claim_id": claim_id,
+                "_source_ref": "claim.json",
+                "policy_id": policy_id,
+                "incident": {"date": incident_date, "type": incident_type, "description": description},
+                "estimated_amount_eur": amount,
+                "attachments": [{"type": row["type"], "path": row["path"]} for row in attachments],
+            }
+            claim_json_path = claim_dir / "claim.json"
+            claim_json_path.write_text(json.dumps(claim, ensure_ascii=False, indent=2), encoding="utf-8")
+            policies = read_json(POLICIES_PATH)
+            policy = next((row for row in policies if row.get("policy_id") == policy_id), None)
+            validation = validate_bundle(claim, policy, claim_json_path)
+
+            evidence = extract_form_evidence(claim)
+            extraction_errors: list[str] = []
+            try:
+                evidence.extend(extract_estimate_evidence(claim, claim_json_path))
+            except (OSError, RuntimeError, ValueError) as exc:
+                extraction_errors.append(str(exc))
+
+            image_paths = [row for row in attachments if row["type"] == "image"]
+            image_model_setting = os.environ.get("VERICLAIM_IMAGE_MODEL")
+            image_model = Path(image_model_setting) if image_model_setting else None
+            try:
+                image_analysis = extract_image_evidence(claim_id, claim_json_path, image_model)
+                evidence.extend(image_analysis["evidences"])
+            except (OSError, RuntimeError, ValueError, KeyError) as exc:
+                image_analysis = {"status": "extraction_failed", "evidences": [], "errors": [str(exc)]}
+            if image_analysis.get("status") in {"model_unavailable", "extraction_failed", "unsupported_image_format"} and image_paths:
+                extraction_errors.extend(image_analysis.get("errors", []))
+
+            estimate_present = any(
+                item.attributes.get("amount_eur") is not None
+                for item in evidence
+                if item.source_type == "pdf"
+            )
+            has_document = any(row["type"] == "pdf" for row in attachments)
+            estimate_marked_missing = any(
+                item.attributes.get("repair_estimate_attached") is False
+                for item in evidence
+            )
+            if estimate_marked_missing:
+                extraction_errors.append("Repair estimate is missing; human review is required.")
+            if has_document and not estimate_present:
+                extraction_errors.append("No repair-estimate fields could be extracted from the attached document.")
+
+            reasons = list(validation["errors"])
+            reasons.extend(validation["warnings"])
+            reasons.extend(extraction_errors)
+            status = "needs_human_review" if reasons else "ready_for_admin"
+            status_message = (
+                "Le dossier nécessite une vérification humaine avant la suite."
+                if reasons
+                else "Les informations extraites sont prêtes pour vérification par le gestionnaire."
+            )
+            record = {
+                "claim_id": claim_id,
+                "owner_email": session["email"],
+                "policy_id": policy_id,
+                "incident_date": incident_date,
+                "incident_type": incident_type,
+                "description": description,
+                "estimated_amount_eur": amount,
+                "status": status,
+                "status_message": status_message,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "attachments": attachments,
+                "validation": {"status": validation["status"], "errors": validation["errors"], "warnings": validation["warnings"]},
+                "evidence_store": {"claim_id": claim_id, "domain": "auto", "evidences": _json_value(evidence)},
+                "image_analysis": _json_value({key: value for key, value in image_analysis.items() if key != "evidences"}),
+                "human_review_reasons": reasons,
+                "claim_directory": str(claim_dir.resolve()),
+            }
+            rows = _load_submissions()
+            rows.insert(0, record)
+            _save_submissions(rows)
+            self._json(201, self._public_submission(record, client_view=True))
+        except (ValueError, OSError, StopIteration) as exc:
+            import shutil
+            shutil.rmtree(claim_dir, ignore_errors=True)
+            self._json(400, {"error": str(exc)})
+
     def do_GET(self) -> None:  # noqa: N802 - required by BaseHTTPRequestHandler
         parsed = urlparse(self.path)
+        if parsed.path == "/api/session":
+            self._json(200, _session_payload(self._session()))
+            return
+        if parsed.path == "/api/client/claims":
+            session = self._require_role("client")
+            if session:
+                rows = [row for row in _load_submissions() if row["owner_email"] == session["email"]]
+                self._json(200, {"claims": [self._public_submission(row, client_view=True) for row in rows]})
+            return
+        if parsed.path == "/api/admin/claims":
+            if self._require_role("admin"):
+                self._json(200, {"claims": [self._public_submission(row, client_view=False) for row in _load_submissions()]})
+            return
         if parsed.path == "/api/cases":
+            if not self._require_role("admin"):
+                return
             try:
                 self._json(200, {"cases": list_case_summaries()})
             except (OSError, ValueError, KeyError) as exc:
@@ -131,6 +474,8 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path.startswith("/api/cases/"):
+            if not self._require_role("admin"):
+                return
             claim_id = unquote(parsed.path.removeprefix("/api/cases/"))
             try:
                 self._json(200, get_case_payload(claim_id))
@@ -138,6 +483,41 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": str(exc)})
             except (OSError, ValueError) as exc:
                 self._json(500, {"error": str(exc)})
+            return
+
+        file_match = re.fullmatch(r"/api/admin/claims/([^/]+)/files/(\d+)", parsed.path)
+        if file_match:
+            session = self._require_role()
+            if not session:
+                return
+            claim_id, index_text = file_match.groups()
+            item = next((row for row in _load_submissions() if row["claim_id"] == claim_id), None)
+            if not item or (session["role"] != "admin" and item["owner_email"] != session["email"]):
+                self._json(404, {"error": "File not found."})
+                return
+            index = int(index_text)
+            if index >= len(item["attachments"]):
+                self._json(404, {"error": "File not found."})
+                return
+            file_info = item["attachments"][index]
+            path = (Path(item["claim_directory"]) / f"piece-{index + 1:02d}{Path(file_info['filename']).suffix.lower()}").resolve()
+            try:
+                path.relative_to(UPLOADS_DIR.resolve())
+            except ValueError:
+                self._json(403, {"error": "File path is invalid."})
+                return
+            if not path.is_file():
+                self._json(404, {"error": "File not found."})
+                return
+            content_type = "application/pdf" if path.suffix.lower() == ".pdf" else "application/octet-stream"
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(file_info['filename'])}")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         relative = "index.html" if parsed.path in {"", "/"} else parsed.path.lstrip("/")
@@ -152,6 +532,64 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             return
         content_types = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
         self._send(200, target.read_bytes(), content_types.get(target.suffix, "application/octet-stream"))
+
+    def do_POST(self) -> None:  # noqa: N802 - required by BaseHTTPRequestHandler
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/login":
+            self._handle_login()
+            return
+        if parsed.path == "/api/logout":
+            session = self._session()
+            if session and not self._require_csrf(session):
+                return
+            cookie = SimpleCookie()
+            try:
+                cookie.load(self.headers.get("Cookie", ""))
+            except Exception:
+                pass
+            token = cookie.get("vericlaim_session")
+            if token:
+                with SESSION_LOCK:
+                    SESSIONS.pop(token.value, None)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Set-Cookie", "vericlaim_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+            self.send_header("Content-Length", "2")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
+        if parsed.path == "/api/client/claims":
+            session = self._require_role("client")
+            if session and self._require_csrf(session):
+                self._create_submission(session)
+            return
+        status_match = re.fullmatch(r"/api/admin/claims/([^/]+)/status", parsed.path)
+        if status_match:
+            session = self._require_role("admin")
+            if not session or not self._require_csrf(session):
+                return
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            new_status = payload.get("status")
+            allowed = {"in_review", "needs_human_review", "awaiting_client_documents"}
+            if new_status not in allowed:
+                self._json(400, {"error": "Unsupported administrative status."})
+                return
+            rows = _load_submissions()
+            item = next((row for row in rows if row["claim_id"] == status_match.group(1)), None)
+            if not item:
+                self._json(404, {"error": "Claim not found."})
+                return
+            item["status"] = new_status
+            item["status_message"] = str(payload.get("message", "Mise à jour par le gestionnaire."))[:300]
+            _save_submissions(rows)
+            self._json(200, self._public_submission(item, client_view=False))
+            return
+        self._json(404, {"error": "Endpoint not found."})
 
     def log_message(self, _format: str, *_args) -> None:
         return

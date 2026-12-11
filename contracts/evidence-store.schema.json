@@ -17,7 +17,27 @@
           "source_ref": { "type": "string" },
           "claim": { "type": "string" },
           "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
-          "attributes": { "type": "object" }
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "incident_date": { "type": "string" },
+              "incident_type": { "type": "string" },
+              "incident_description": { "type": "string" },
+              "amount_eur": { "type": "number" },
+              "zone": { "type": "string" },
+              "severity": { "type": "string" },
+              "coverage": { "type": "string" },
+              "repair_estimate_attached": { "type": "boolean" }
+            },
+            "not": {
+              "anyOf": [
+                { "required": ["estimated_amount_eur"] },
+                { "required": ["repair_estimate_amount_eur"] },
+                { "required": ["repair_zone"] }
+              ]
+            },
+            "additionalProperties": true
+          }
         }
       }
     },

@@ -1,13 +1,12 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { cases: [], current: null, query: "" };
+const state = { session: null, clientClaims: [], adminClaims: [], selectedAdminId: null, benchmark: [] };
 
-const routeLabels = {
-  automatic: "Décision automatique",
-  human_review: "Revue humaine",
-  fraud_review: "Revue fraude",
+const statusNames = {
+  ready_for_admin: "Prêt pour le gestionnaire",
+  needs_human_review: "Revue humaine nécessaire",
+  in_review: "En cours de revue",
+  awaiting_client_documents: "Pièce complémentaire demandée",
 };
-const riskLabels = { low: "Faible", high: "Élevé", unknown: "À déterminer" };
-const sourceLabels = { form: "Formulaire", pdf: "Devis / document", image: "Photo", audio: "Audio", contract: "Contrat" };
 
 function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -15,203 +14,293 @@ function escapeHTML(value) {
   })[character]);
 }
 
-function formatEuro(value) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
-  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(value);
+function toast(message) {
+  const box = $("#toast");
+  box.textContent = message;
+  box.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => box.classList.remove("show"), 2600);
 }
 
-function showToast(message) {
-  const element = $("#toast");
-  element.textContent = message;
-  element.classList.add("show");
-  clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => element.classList.remove("show"), 2600);
+async function api(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  if (state.session?.csrf_token && options.method && options.method !== "GET") {
+    headers["X-CSRF-Token"] = state.session.csrf_token;
+  }
+  const response = await fetch(url, { credentials: "same-origin", ...options, headers });
+  const value = response.status === 204 ? {} : await response.json();
+  if (!response.ok) throw new Error(value.error || `Erreur ${response.status}`);
+  return value;
 }
 
-async function getJSON(url) {
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `Erreur ${response.status}`);
-  return result;
+function showPortal(role, email) {
+  $("#auth-screen").classList.add("hidden");
+  $("#client-portal").classList.toggle("hidden", role !== "client");
+  $("#admin-portal").classList.toggle("hidden", role !== "admin");
+  if (role === "client") {
+    $("#client-email").textContent = email;
+    loadClientClaims();
+  } else {
+    $("#admin-email").textContent = email;
+    loadAdminClaims();
+    loadBenchmarkList();
+  }
 }
 
 async function initialize() {
   try {
-    const { cases } = await getJSON("/api/cases");
-    state.cases = cases || [];
-    $("#case-select").innerHTML = state.cases.map((item) =>
-      `<option value="${escapeHTML(item.claim_id)}">${escapeHTML(item.claim_id)} · ${escapeHTML(item.incident_type)}</option>`
-    ).join("");
-    const initial = new URLSearchParams(location.search).get("case") || state.cases[0]?.claim_id;
-    if (initial) await loadClaim(initial);
-  } catch (error) {
-    showToast(`Le serveur local ne répond pas : ${error.message}`);
-  }
-}
-
-async function loadClaim(claimId) {
-  try {
-    const data = await getJSON(`/api/cases/${encodeURIComponent(claimId)}`);
-    state.current = data;
-    state.query = "";
-    $("#evidence-search").value = "";
-    $("#case-select").value = claimId;
-    renderClaim(data);
-    renderJury(data);
-  } catch (error) {
-    showToast(`Impossible de charger le dossier : ${error.message}`);
-  }
-}
-
-function renderClaim(data) {
-  const incident = data.incident || {};
-  const policy = data.policy || {};
-  const attachments = data.attachments || [];
-  const validation = data.validation || {};
-  const valid = ["validated", "validated_with_warnings"].includes(validation.status);
-  const stepsDone = valid ? 2 : 0;
-
-  $("#claim-id").textContent = `N° ${data.claim_id}`;
-  $("#claim-heading").textContent = valid ? "Nous avons bien reçu votre déclaration" : "Nous vérifions les informations du dossier";
-  $("#claim-description").textContent = incident.description || "Aucune description n’a été fournie.";
-  $("#incident-date").textContent = incident.date || "—";
-  $("#incident-type").textContent = titleCase(incident.type || "—");
-  $("#policy-number").textContent = policy.policy_id || "—";
-  $("#amount").textContent = formatEuro(data.estimated_amount_eur);
-  $("#deductible").textContent = `Franchise prévue : ${formatEuro(policy.deductible_eur)}`;
-  $("#validation-status").textContent = valid ? "Informations reçues" : "Informations à vérifier";
-  const estimateMissing = (data.evidence_store?.evidences || []).some((item) => item.attributes?.repair_estimate_attached === false);
-  const documentTotal = attachments.length + (estimateMissing ? 1 : 0);
-  $("#document-count").textContent = `${documentTotal} pièce${documentTotal === 1 ? "" : "s"}`;
-  $("#policy-product").textContent = `${policy.product || "Contrat automobile"} · ${policy.policy_id || ""}`;
-  $("#coverage-list").textContent = Array.isArray(policy.coverage) ? policy.coverage.join(", ") : policy.coverage || "—";
-  $("#progress-count").textContent = `${stepsDone} étape${stepsDone > 1 ? "s" : ""} sur 4`;
-  $("#progress-track").innerHTML = `
-    <span class="progress-fill" style="width:${stepsDone === 2 ? "31%" : "0%"}"></span>
-    ${[
-      { name: "Déclaration reçue", note: valid ? "Terminée" : "À vérifier", status: valid ? "done" : "current" },
-      { name: "Pièces vérifiées", note: valid ? "Terminée" : "En attente", status: valid ? "done" : "pending" },
-      { name: "Analyse du dossier", note: "À venir", status: "pending" },
-      { name: "Décision", note: "À venir", status: "pending" },
-    ].map((step, index) => `<div class="progress-step ${step.status}"><span class="progress-node">${step.status === "done" ? "✓" : index + 1}</span><strong>${step.name}</strong><small>${step.note}</small></div>`).join("")}`;
-
-  const received = attachments.filter((item) => item.status === "present").length;
-  $("#next-step-title").textContent = valid ? "Analyse du dossier" : "Vérification des pièces";
-  $("#next-step-copy").textContent = valid
-    ? `${received} pièce(s) sont disponibles. Le moteur de décision n’est pas encore connecté dans ce prototype.`
-    : `${validation.errors?.length || 1} élément(s) nécessitent une vérification avant la suite du traitement.`;
-  renderDocuments(data);
-}
-
-function renderDocuments(data) {
-  const items = data.attachments || [];
-  const imageStatus = data.image_analysis?.status;
-  const estimateMissing = (data.evidence_store?.evidences || []).some((item) => item.attributes?.repair_estimate_attached === false);
-  const displayedItems = estimateMissing
-    ? [...items, { name: "Devis de réparation", type: "pdf", status: "missing", error: "Aucun devis n’est joint au dossier" }]
-    : items;
-  $("#document-list").innerHTML = displayedItems.map((item) => {
-    const isImage = item.type === "image";
-    const isDocument = item.type === "pdf";
-    let detail = sourceLabels[item.type] || item.type || "Pièce jointe";
-    let label = item.status === "present" ? "Reçue" : item.status === "missing" ? "À fournir" : "À vérifier";
-    let warning = item.status !== "present";
-    if (isImage && imageStatus === "unsupported_image_format") {
-      detail = "Visuel de démonstration · non analysé par un modèle photo";
-      label = "À analyser";
-      warning = true;
-    } else if (isImage && imageStatus === "model_unavailable") {
-      detail = "En attente du modèle photo local";
-      label = "À analyser";
-      warning = true;
-    } else if (isDocument && item.name.toLowerCase().endsWith(".txt")) {
-      detail = "Devis de démonstration · document texte";
+    const session = await api("/api/session");
+    if (session.authenticated) {
+      state.session = session;
+      showPortal(session.role, session.email);
     }
-    return `<div class="document-row">
-      <span class="file-icon ${isImage ? "image" : isDocument ? "document" : "form"}">${isImage ? "IMG" : isDocument ? "PDF" : "DOC"}</span>
-      <span class="file-copy"><strong>${escapeHTML(item.name)}</strong><small>${escapeHTML(detail)}${item.error ? ` · ${escapeHTML(item.error)}` : ""}</small></span>
-      <span class="file-status ${warning ? "warning" : ""}">${label}</span>
-    </div>`;
-  }).join("") || `<div class="document-row"><span class="file-copy"><strong>Aucune pièce jointe</strong><small>Le dossier ne contient pas de document.</small></span></div>`;
+  } catch {
+    $("#login-error").textContent = "Le serveur local ne répond pas. Démarre-le avec py -m vericlaim.web.";
+    $("#login-error").classList.remove("hidden");
+  }
 }
 
-function titleCase(value) {
-  return String(value).replaceAll("_", " ").replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+async function login(event) {
+  event.preventDefault();
+  const errorBox = $("#login-error");
+  errorBox.classList.add("hidden");
+  const form = new FormData(event.currentTarget);
+  try {
+    const session = await api("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
+    });
+    state.session = session;
+    showPortal(session.role, session.email);
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.classList.remove("hidden");
+  }
 }
 
-function renderJury(data) {
-  const reference = data.benchmark_reference || {};
-  const evidence = data.evidence_store?.evidences || [];
-  $("#engine-status").textContent = data.decision_engine?.status === "not_integrated" ? "Étape A seulement" : "Disponible";
-  $("#expected-route").textContent = routeLabels[reference.route] || reference.route || "—";
-  $("#expected-risk").textContent = riskLabels[reference.fraud_risk] || reference.fraud_risk || "—";
-  $("#latency").textContent = `${data.latency_ms ?? "—"} ms`;
-  $("#clause-tags").innerHTML = (reference.required_citations || []).map((id) => `<span class="clause-tag">${escapeHTML(id)}</span>`).join("") || "Aucune clause de référence";
-  renderEvidence(evidence);
-  $("#audit-result").classList.add("hidden");
+async function logout() {
+  try { await api("/api/logout", { method: "POST", body: "{}" }); }
+  catch { /* The local session expires on server restart in this demo. */ }
+  state.session = null;
+  state.clientClaims = [];
+  state.adminClaims = [];
+  $("#client-portal").classList.add("hidden");
+  $("#admin-portal").classList.add("hidden");
+  $("#auth-screen").classList.remove("hidden");
+  $("#login-password").value = "";
 }
 
-function renderEvidence(allEvidence) {
-  const results = allEvidence.filter((item) => `${item.evidence_id} ${item.claim} ${item.source_ref}`.toLowerCase().includes(state.query.toLowerCase()));
-  $("#evidence-empty").classList.toggle("hidden", results.length > 0);
-  $("#evidence-list").innerHTML = results.map((item) => `
-    <article class="jury-evidence"><strong>${escapeHTML(item.evidence_id)}</strong><span class="confidence">${Math.round(Number(item.confidence || 0) * 100)} %</span>
-      <p>${escapeHTML(item.claim)}</p><small>${escapeHTML(sourceLabels[item.source_type] || item.source_type)} · ${escapeHTML(item.source_ref || "Source non précisée")}</small></article>`).join("");
+function statusClass(status) {
+  if (status === "needs_human_review" || status === "awaiting_client_documents") return "review";
+  if (status === "ready_for_admin") return "pending";
+  return "";
 }
 
-function runTraceabilityCheck() {
-  const data = state.current;
-  const evidence = data?.evidence_store?.evidences || [];
-  const ids = evidence.map((item) => item.evidence_id);
-  const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
-  const malformed = evidence.filter((item) => !/^ev-[a-z0-9-]+$/.test(item.evidence_id || "") || !item.source_ref || typeof item.claim !== "string" || item.confidence < 0 || item.confidence > 1);
-  const knownClauses = new Set(data?.contract_clause_ids || []);
-  const absentClauses = (data?.benchmark_reference?.required_citations || []).filter((id) => !knownClauses.has(id));
-  const ok = evidence.length > 0 && !duplicates.length && !malformed.length && !absentClauses.length;
-  const box = $("#audit-result");
-  box.classList.remove("hidden");
-  box.classList.toggle("warning", !ok);
-  box.textContent = ok
-    ? `${evidence.length} preuve(s) bien formées, sources et identifiants présents; clauses de référence retrouvées dans le contrat. La vérification sémantique reste humaine.`
-    : `${duplicates.length} doublon(s), ${malformed.length} preuve(s) mal formée(s), ${absentClauses.length} clause(s) de référence absente(s).`;
+function renderClientClaims() {
+  const rows = state.clientClaims;
+  $("#client-claim-count").textContent = `${rows.length} dossier${rows.length === 1 ? "" : "s"}`;
+  $("#client-empty").classList.toggle("hidden", rows.length > 0);
+  $("#client-claims-list").innerHTML = rows.map((item) => `
+    <article class="claim-row">
+      <span><strong>${escapeHTML(item.claim_id)}</strong><small>${escapeHTML(item.incident_type)} · ${escapeHTML(item.incident_date)}</small></span>
+      <span><strong>${escapeHTML(item.description)}</strong><small>Déposé le ${escapeHTML(new Date(item.created_at).toLocaleDateString("fr-FR"))}</small></span>
+      <span><strong>${item.attachments.length} pièce(s)</strong><small>${formatEuro(item.estimated_amount_eur)}</small></span>
+      <span class="claim-status ${statusClass(item.status)}">${escapeHTML(statusNames[item.status] || item.status)}</span>
+      <p class="client-status-message">${escapeHTML(item.status_message)}</p>
+    </article>`).join("");
 }
 
-function openEvidenceJSON() {
-  if (!state.current) return;
-  $("#json-output").textContent = JSON.stringify(state.current.evidence_store || {}, null, 2);
-  $("#json-modal").classList.remove("hidden");
+function formatEuro(value) {
+  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(Number(value || 0));
 }
 
-function closeEvidenceJSON() { $("#json-modal").classList.add("hidden"); }
+async function loadClientClaims() {
+  try {
+    const result = await api("/api/client/claims");
+    state.clientClaims = result.claims || [];
+    renderClientClaims();
+  } catch (error) { toast(`Impossible de charger vos dossiers : ${error.message}`); }
+}
+
+function openClaimForm() {
+  $("#claim-modal").classList.remove("hidden");
+  $("#claim-form-error").classList.add("hidden");
+}
+function closeClaimForm() { $("#claim-modal").classList.add("hidden"); }
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ filename: file.name, content_base64: String(reader.result).split(",", 2)[1] });
+    reader.onerror = () => reject(new Error(`Lecture impossible : ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function submitClaim(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $("#submit-claim");
+  const errorBox = $("#claim-form-error");
+  const files = [...form.elements.files.files];
+  errorBox.classList.add("hidden");
+  if (!files.length) {
+    errorBox.textContent = "Ajoute au moins une pièce jointe pour créer le dossier.";
+    errorBox.classList.remove("hidden");
+    return;
+  }
+  if (files.some((file) => file.size > 4 * 1024 * 1024)) {
+    errorBox.textContent = "Chaque fichier doit faire 4 Mo maximum.";
+    errorBox.classList.remove("hidden");
+    return;
+  }
+  if (files.length > 8 || files.reduce((sum, file) => sum + file.size, 0) > 12 * 1024 * 1024) {
+    errorBox.textContent = "Limite : 8 fichiers et 12 Mo au total.";
+    errorBox.classList.remove("hidden");
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Envoi et analyse…";
+  try {
+    const formData = new FormData(form);
+    const uploaded = await Promise.all(files.map(readFile));
+    const result = await api("/api/client/claims", {
+      method: "POST",
+      body: JSON.stringify({
+        incident_date: formData.get("incident_date"),
+        incident_type: formData.get("incident_type"),
+        policy_id: formData.get("policy_id"),
+        estimated_amount_eur: formData.get("estimated_amount_eur"),
+        description: formData.get("description"),
+        files: uploaded,
+      }),
+    });
+    closeClaimForm();
+    form.reset();
+    $("#upload-file-names").textContent = "Choisir des fichiers";
+    await loadClientClaims();
+    toast(`${result.claim_id} reçu. Statut : ${statusNames[result.status] || result.status}.`);
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.classList.remove("hidden");
+  } finally {
+    button.disabled = false;
+    button.innerHTML = "Envoyer le dossier →";
+  }
+}
+
+function renderAdminQueue() {
+  const rows = state.adminClaims;
+  $("#admin-claim-count").textContent = `${rows.length} dossier${rows.length === 1 ? "" : "s"}`;
+  $("#admin-empty").classList.toggle("hidden", rows.length > 0);
+  $("#admin-claims-list").innerHTML = rows.map((item) => `
+    <button class="claim-row ${state.selectedAdminId === item.claim_id ? "selected" : ""}" data-admin-claim="${escapeHTML(item.claim_id)}">
+      <span><strong>${escapeHTML(item.claim_id)}</strong><small>${escapeHTML(item.incident_type)} · ${escapeHTML(item.incident_date)}</small></span>
+      <span class="claim-status ${statusClass(item.status)}">${escapeHTML(statusNames[item.status] || item.status)}</span>
+      <span class="queue-meta"><small>${escapeHTML(item.owner_email)}</small><small>${item.attachments.length} pièce(s) · ${formatEuro(item.estimated_amount_eur)}</small></span>
+    </button>`).join("");
+  document.querySelectorAll("[data-admin-claim]").forEach((button) => button.addEventListener("click", () => {
+    state.selectedAdminId = button.dataset.adminClaim;
+    const selected = rows.find((item) => item.claim_id === state.selectedAdminId);
+    renderAdminQueue();
+    renderAdminDetail(selected);
+  }));
+}
+
+function renderAdminDetail(item) {
+  if (!item) return;
+  const detail = $("#admin-claim-detail");
+  detail.classList.remove("hidden");
+  $(".detail-placeholder").classList.add("hidden");
+  const reasons = (item.human_review_reasons || []).length
+    ? `<p class="detail-section-title">Pourquoi une revue humaine est demandée</p><ul class="reason-list">${item.human_review_reasons.map((reason) => `<li>${escapeHTML(reason)}</li>`).join("")}</ul>`
+    : "";
+  const evidence = item.evidence_store?.evidences || [];
+  detail.innerHTML = `
+    <div class="detail-header"><div><p class="eyebrow">${escapeHTML(item.claim_id)}</p><h2>${escapeHTML(statusNames[item.status] || item.status)}</h2></div><span class="claim-status ${statusClass(item.status)}">${escapeHTML(item.status)}</span></div>
+    <p class="detail-description">${escapeHTML(item.description)}</p>
+    <div class="detail-facts"><div><span>CLIENT DÉMO</span><strong>${escapeHTML(item.owner_email)}</strong></div><div><span>POLICE</span><strong>${escapeHTML(item.policy_id)}</strong></div><div><span>DATE DÉCLARÉE</span><strong>${escapeHTML(item.incident_date)}</strong></div><div><span>MONTANT DÉCLARÉ</span><strong>${formatEuro(item.estimated_amount_eur)}</strong></div></div>
+    <p class="detail-section-title">Pièces jointes</p>
+    ${(item.attachments || []).map((file, index) => `<div class="admin-file"><a href="/api/admin/claims/${encodeURIComponent(item.claim_id)}/files/${index}" target="_blank" rel="noopener">${escapeHTML(file.filename)}</a><small>${escapeHTML(file.type)} · ${(file.size_bytes / 1024).toFixed(0)} Ko</small></div>`).join("")}
+    ${reasons}
+    <p class="detail-section-title">Preuves extraites (${evidence.length})</p>
+    ${evidence.length ? evidence.map((row) => `<div class="admin-file"><span><strong>${escapeHTML(row.evidence_id)}</strong><br>${escapeHTML(row.claim)}</span><small>${Math.round(row.confidence * 100)}%</small></div>`).join("") : `<small>Aucune preuve structurée disponible.</small>`}
+    <div class="admin-note"><strong>Décision finale :</strong> non calculée dans cette version. Les modules RAG, fraude et arbitrage restent à intégrer.</div>
+    <div class="admin-actions"><button class="primary" data-status="in_review">Prendre en charge</button><button data-status="needs_human_review">Revue humaine</button><button data-status="awaiting_client_documents">Demander des pièces</button></div>`;
+  detail.querySelectorAll("[data-status]").forEach((button) => button.addEventListener("click", () => updateClaimStatus(item.claim_id, button.dataset.status)));
+}
+
+async function loadAdminClaims() {
+  try {
+    const result = await api("/api/admin/claims");
+    state.adminClaims = result.claims || [];
+    renderAdminQueue();
+    if (state.selectedAdminId) renderAdminDetail(state.adminClaims.find((item) => item.claim_id === state.selectedAdminId));
+  } catch (error) { toast(`Impossible de charger la file : ${error.message}`); }
+}
+
+async function updateClaimStatus(claimId, status) {
+  const defaultMessages = {
+    in_review: "Le gestionnaire a pris le dossier en charge.",
+    needs_human_review: "Une vérification humaine complémentaire est nécessaire.",
+    awaiting_client_documents: "Merci d’ajouter les pièces demandées à votre dossier.",
+  };
+  try {
+    await api(`/api/admin/claims/${encodeURIComponent(claimId)}/status`, {
+      method: "POST", body: JSON.stringify({ status, message: defaultMessages[status] }),
+    });
+    await loadAdminClaims();
+    const updated = state.adminClaims.find((item) => item.claim_id === claimId);
+    renderAdminDetail(updated);
+    toast("Le statut est visible dans l’espace client.");
+  } catch (error) { toast(error.message); }
+}
+
+async function loadBenchmarkList() {
+  try {
+    const result = await api("/api/cases");
+    state.benchmark = result.cases || [];
+    $("#benchmark-select").innerHTML = state.benchmark.map((item) => `<option value="${escapeHTML(item.claim_id)}">${escapeHTML(item.claim_id)} · ${escapeHTML(item.incident_type)}</option>`).join("");
+    if (state.benchmark.length) await loadBenchmark(state.benchmark[0].claim_id);
+  } catch (error) { toast(`Cas de référence indisponibles : ${error.message}`); }
+}
+
+async function loadBenchmark(claimId) {
+  try {
+    const data = await api(`/api/cases/${encodeURIComponent(claimId)}`);
+    const reference = data.benchmark_reference || {};
+    $("#benchmark-detail").innerHTML = `
+      <div class="benchmark-card"><span>VALIDATION DES ENTRÉES</span><strong>${escapeHTML(data.validation.status)}</strong></div>
+      <div class="benchmark-card"><span>PREUVES EXTRAITES</span><strong>${data.evidence_store.evidences.length}</strong></div>
+      <div class="benchmark-card"><span>ATTENDU DU JEU (PAS UNE DÉCISION)</span><strong>${escapeHTML(reference.route)}</strong></div>
+      <div class="benchmark-card"><span>CLAUSES DE RÉFÉRENCE</span><strong>${escapeHTML((reference.required_citations || []).join(", "))}</strong></div>
+      <details class="benchmark-evidence"><summary>Inspecter les preuves structurées</summary><pre>${escapeHTML(JSON.stringify(data.evidence_store, null, 2))}</pre></details>`;
+  } catch (error) { toast(error.message); }
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   initialize();
-  $("#case-select").addEventListener("change", (event) => loadClaim(event.target.value));
-  $("#jury-toggle").addEventListener("click", () => {
-    $("#jury-panel").classList.remove("hidden");
-    $("#jury-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#login-form").addEventListener("submit", login);
+  document.querySelectorAll("[data-demo]").forEach((button) => button.addEventListener("click", () => {
+    const client = button.dataset.demo === "client";
+    $("#login-email").value = client ? "client@neurax.demo" : "admin@neurax.demo";
+    $("#login-password").value = client ? "client-demo" : "admin-demo";
+  }));
+  document.querySelectorAll("[data-logout]").forEach((button) => button.addEventListener("click", logout));
+  $("#new-claim-button").addEventListener("click", openClaimForm);
+  $("#empty-new-claim").addEventListener("click", openClaimForm);
+  document.querySelectorAll("[data-close-claim]").forEach((button) => button.addEventListener("click", closeClaimForm));
+  $("#claim-modal").addEventListener("click", (event) => { if (event.target.id === "claim-modal") closeClaimForm(); });
+  $("#claim-form").addEventListener("submit", submitClaim);
+  $("#claim-form").elements.files.addEventListener("change", (event) => {
+    const names = [...event.target.files].map((file) => file.name);
+    $("#upload-file-names").textContent = names.length ? names.join(", ") : "Choisir des fichiers";
   });
-  $("#jury-close").addEventListener("click", () => {
-    $("#jury-panel").classList.add("hidden");
-    $("#jury-toggle").focus();
+  $("#refresh-admin").addEventListener("click", () => loadAdminClaims().then(() => toast("File actualisée")));
+  $("#refresh-client").addEventListener("click", () => loadClientClaims().then(() => toast("Dossiers actualisés")));
+  $("#benchmark-select").addEventListener("change", (event) => loadBenchmark(event.target.value));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeClaimForm();
   });
-  $("#evidence-search").addEventListener("input", (event) => {
-    state.query = event.target.value;
-    renderEvidence(state.current?.evidence_store?.evidences || []);
-  });
-  $("#audit-button").addEventListener("click", runTraceabilityCheck);
-  $("#json-open").addEventListener("click", openEvidenceJSON);
-  $("#modal-close").addEventListener("click", closeEvidenceJSON);
-  $("#modal-done").addEventListener("click", closeEvidenceJSON);
-  $("#json-modal").addEventListener("click", (event) => { if (event.target.id === "json-modal") closeEvidenceJSON(); });
-  $("#copy-json").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("#json-output").textContent); showToast("Preuves copiées"); }
-    catch { showToast("Copie indisponible dans ce navigateur"); }
-  });
-  $("#help-button").addEventListener("click", () => showToast("L’assistance est simulée dans cette démonstration."));
-  $("#policy-details-button").addEventListener("click", () => {
-    const policy = state.current?.policy || {};
-    showToast(`${policy.policy_id || "Police"} · Franchise ${formatEuro(policy.deductible_eur)}`);
-  });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeEvidenceJSON(); });
 });
