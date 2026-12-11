@@ -55,6 +55,15 @@ def extract_policy(claim: ClaimCase) -> list[Evidence]:
     if claim.policy is None:
         return []
     coverage = ", ".join(claim.policy.coverage)
+    attributes = {
+        "policy_id": claim.policy.policy_id,
+        "coverage": list(claim.policy.coverage),
+        "deductible_eur": claim.policy.deductible_eur,
+    }
+    if claim.policy.effective_from:
+        attributes["effective_from"] = claim.policy.effective_from
+    if claim.policy.effective_to:
+        attributes["effective_to"] = claim.policy.effective_to
     return [
         Evidence(
             evidence_id="ev-policy-coverage",
@@ -62,13 +71,7 @@ def extract_policy(claim: ClaimCase) -> list[Evidence]:
             source_ref=f"policy:{claim.policy.policy_id}#coverage",
             claim=f"La police {claim.policy.policy_id} contient les garanties : {coverage}.",
             confidence=1.0,
-            attributes={
-                "policy_id": claim.policy.policy_id,
-                "coverage": list(claim.policy.coverage),
-                "deductible_eur": claim.policy.deductible_eur,
-                "effective_from": claim.policy.effective_from,
-                "effective_to": claim.policy.effective_to,
-            },
+            attributes=attributes,
         )
     ]
 

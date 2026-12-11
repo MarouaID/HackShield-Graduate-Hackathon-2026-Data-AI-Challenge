@@ -7,7 +7,6 @@ only a validated EvidenceStore, including retrieved contract clauses.
 from __future__ import annotations
 
 from datetime import date
-import os
 from pathlib import Path
 from typing import Any
 
@@ -22,9 +21,10 @@ from .models import (
     EvidenceStore,
     HumanReviewCase,
 )
-from .person_a.extractors import extract_image_evidence
 from .person_b.adapter import normalize_evidences
 from .rag import load_contract, retrieve_clauses
+from .rag_generation import generate_rag_analysis
+from .schema_validation import validate_contract
 
 
 def _attribute(store: EvidenceStore, name: str, source_type: str | None = None) -> Any:
@@ -251,46 +251,64 @@ def run_claim(
     policies_path: str | Path | None,
     contract_path: str | Path,
     claim_id: str | None = None,
-    image_model: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run validation, extraction, retrieval, analysis, and blind arbitration."""
     claim = load_claim(claim_path, policies_path, claim_id=claim_id)
+    validate_contract("claim-case", claim.to_dict())
     clauses = load_contract(contract_path)
     evidences = normalize_evidences(extract_form(claim) + extract_policy(claim))
     extraction_errors: list[str] = []
+    pdf_documents: list[dict[str, str]] = []
     for attachment in claim.attachments:
         if attachment.type != "pdf":
             continue
+        extraction_status = "unknown"
         extraction = extract_document(attachment, claim)
+        extraction_status = extraction.status
+        pdf_documents.append({"name": attachment.path.name, "status": extraction_status})
         evidences.extend(normalize_evidences(list(extraction.evidences)))
         if extraction.error:
             extraction_errors.append(extraction.error)
 
-    configured_model = image_model or os.environ.get("VERICLAIM_IMAGE_MODEL")
-    model_path = Path(configured_model) if configured_model else None
-    image_analysis = extract_image_evidence(
-        claim.claim_id,
-        claim.source_path or Path(claim_path),
-        model_path,
-    )
-    evidences.extend(normalize_evidences(image_analysis.get("evidences", [])))
-    raster_photo_attached = any(
-        item.type == "image" and item.path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
-        for item in claim.attachments
-    )
-    if raster_photo_attached and image_analysis.get("status") in {
-        "model_unavailable", "extraction_failed"
-    }:
-        extraction_errors.extend(image_analysis.get("errors", []))
-
     consistency = audit_consistency(claim, evidences)
     fraud = score_fraud(claim, consistency, evidences)
     evidence_store = build_evidence_store(claim, evidences, fraud, consistency)
+    validate_contract("evidence-store", evidence_store.to_dict())
     selected_clauses = _collect_clauses(evidence_store, clauses)
     decision_store = _with_clause_evidence(evidence_store, selected_clauses)
     decision_store.validate()
+    validate_contract("evidence-store", decision_store.to_dict())
+    rag_analysis = generate_rag_analysis(decision_store, selected_clauses)
     decision = _make_decision(decision_store)
+    validate_contract("decision", decision.to_dict())
     review_case = _build_human_review_case(decision)
+    if review_case:
+        validate_contract("human-review", review_case.to_dict())
+
+    pdf_status = "not_provided"
+    if pdf_documents:
+        pdf_status = "ok" if all(item["status"] == "ok" for item in pdf_documents) else "partial"
+    pipeline_trace = {
+        "input_validation": "ok",
+        "pdf_extraction": {
+            "status": pdf_status,
+            "documents": pdf_documents,
+            "error_count": len(extraction_errors),
+        },
+        "retrieval": {
+            "status": "found" if selected_clauses else "not_found",
+            "clauses": [clause.clause_id for clause in selected_clauses],
+        },
+        "ollama": {
+            "status": rag_analysis.status,
+            "model": rag_analysis.model,
+            "latency_ms": rag_analysis.latency_ms,
+            "citations_valid": rag_analysis.status == "ok",
+            "error": rag_analysis.error,
+        },
+        "decision_engine": "deterministic",
+        "decision_citations_valid": True,
+    }
 
     output: dict[str, Any] = {
         "claim": {
@@ -304,11 +322,9 @@ def run_claim(
         },
         "evidence_store": decision_store.to_dict(),
         "retrieval": {"clauses": [clause.to_dict() for clause in selected_clauses]},
+        "rag_analysis": rag_analysis.to_dict(),
+        "pipeline_trace": pipeline_trace,
         "decision": decision.to_dict(),
-        "image_analysis": {
-            "status": image_analysis.get("status", "not_run"),
-            "errors": image_analysis.get("errors", []),
-        },
     }
     if review_case:
         output["human_review_case"] = review_case.to_dict()

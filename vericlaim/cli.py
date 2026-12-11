@@ -39,11 +39,6 @@ def main() -> None:
         action="store_true",
         help="run Person A validation/extraction without the arbitration pipeline",
     )
-    parser.add_argument(
-        "--image-model",
-        type=Path,
-        help="optional local vision checkpoint; only used with --intake-only",
-    )
     args = parser.parse_args()
     claim_id = args.claim_id or args.claim_id_option
     if args.claim_id and args.claim_id_option and args.claim_id != args.claim_id_option:
@@ -56,14 +51,10 @@ def main() -> None:
     contract_path = Path(args.contract) if args.contract else DEFAULT_CONTRACT
 
     if args.intake_only:
-        if args.image_model and not args.image_model.is_file():
-            parser.error(f"image model does not exist: {args.image_model}")
         from .person_a.loader import load_and_extract
 
-        result = load_and_extract(claim_id, claim_path, policies_path, args.image_model)
+        result = load_and_extract(claim_id, claim_path, policies_path)
     else:
-        if args.image_model:
-            parser.error("--image-model requires --intake-only")
         result = run_claim(
             claim_path=claim_path,
             policies_path=policies_path,

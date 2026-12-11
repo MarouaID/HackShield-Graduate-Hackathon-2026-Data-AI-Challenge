@@ -61,9 +61,27 @@ function applyLanguage(language) {
   document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
   document.querySelectorAll("[data-i18n-aria-label]").forEach((node) => { node.setAttribute("aria-label", t(node.dataset.i18nAriaLabel)); });
+  enforcePdfUpload();
   if (state.config) $("#review-time-estimate").textContent = t("review_time_value");
   if (state.session?.role === "client") { renderClientClaims(); renderClientComplaints(); }
   if (state.session?.role === "admin") { renderAdminQueue(); renderAdminComplaints(); if (state.selectedAdminId) renderAdminDetail(state.adminClaims.find((row) => row.claim_id === state.selectedAdminId)); }
+}
+
+function enforcePdfUpload() {
+  const input = $("#claim-form")?.elements?.files;
+  if (input) {
+    input.accept = ".pdf";
+    input.removeAttribute("multiple");
+  }
+  const labels = {
+    fr: ["Ajouter un devis PDF", "PDF · 4 Mo maximum"],
+    en: ["Add a PDF repair estimate", "PDF · 4 MB maximum"],
+    ar: ["إضافة تقدير إصلاح PDF", "PDF · 4 ميغابايت كحد أقصى"],
+  }[state.language];
+  const title = document.querySelector('[data-i18n="upload_files"]');
+  const formats = document.querySelector('[data-i18n="upload_formats"]');
+  if (title && labels) title.textContent = labels[0];
+  if (formats && labels) formats.textContent = labels[1];
 }
 
 function escapeHTML(value) {
@@ -288,6 +306,15 @@ async function submitClaim(event) {
     errorBox.classList.remove("hidden");
     return;
   }
+  if (files.length !== 1 || !files[0].name.toLowerCase().endsWith(".pdf")) {
+    errorBox.textContent = state.language === "en"
+      ? "Select exactly one PDF file."
+      : state.language === "ar"
+        ? "اختر ملف PDF واحداً فقط."
+        : "Sélectionne exactement un fichier PDF.";
+    errorBox.classList.remove("hidden");
+    return;
+  }
   if (files.some((file) => file.size > 4 * 1024 * 1024)) {
     errorBox.textContent = t("upload_single_limit");
     errorBox.classList.remove("hidden");
@@ -368,6 +395,11 @@ function renderAdminDetail(item) {
   const decisionPanel = item.decision
     ? `<section class="decision-summary"><p class="detail-section-title">${escapeHTML(t("result_recommendation"))}</p><strong>${escapeHTML(t(item.decision.decision))} · ${escapeHTML(statusLabel(item.decision.route))}</strong><p>${escapeHTML(translateExplanation(item.decision.explanation))}</p><small>${escapeHTML(t("risk"))} : ${Math.round(Number(item.decision.fraud_score || 0) * 100)}% · ${escapeHTML(t("confidence"))} : ${Math.round(Number(item.decision.confidence || 0) * 100)}%</small><p><small>${escapeHTML(t("evidence"))} : ${escapeHTML((item.decision.evidence_ids || []).join(", ") || "—")} · ${escapeHTML(t("clauses"))} : ${escapeHTML((item.decision.contract_clauses || []).join(", ") || "—")}</small></p><p class="human-approval-note">${escapeHTML(t("human_approval"))}</p></section>`
     : `<div class="admin-note"><strong>${escapeHTML(t("no_recommendation"))}</strong></div>`;
+  const rag = item.rag_analysis || {};
+  const ragPanel = `<section class="decision-summary"><p class="detail-section-title">RAG contractuel · Ollama</p><strong>${escapeHTML(rag.status || "not_run")}${rag.model ? ` · ${escapeHTML(rag.model)}` : ""}</strong>${rag.explanation ? `<p>${escapeHTML(rag.explanation)}</p>` : ""}<small>${rag.latency_ms != null ? `Latence : ${escapeHTML(rag.latency_ms)} ms · ` : ""}Citations RAG : ${rag.status === "ok" ? "valides" : "non générées"}</small>${rag.contract_clauses?.length ? `<p><small>Clauses RAG : ${escapeHTML(rag.contract_clauses.join(", "))}</small></p>` : ""}</section>`;
+  const tracePanel = item.pipeline_trace
+    ? `<details class="benchmark-evidence"><summary>Trace technique du traitement</summary><pre>${escapeHTML(JSON.stringify(item.pipeline_trace, null, 2))}</pre></details>`
+    : "";
   const finalPanel = item.final_decision
     ? `<section class="final-decision"><p class="detail-section-title">${escapeHTML(t("final_result"))}</p><strong>${escapeHTML(t(item.final_decision.decision))}</strong><p>${escapeHTML(t("call_channel"))} ${escapeHTML(t(item.final_decision.delivery_channel))} · ${escapeHTML(t("notification"))} ${escapeHTML(item.final_decision.notification_status || "—")}</p>${item.status === "decision_call_pending" ? `<button class="primary-button" id="complete-call">${escapeHTML(t("call_done"))}</button>` : ""}${item.status === "decision_email_pending" ? `<button class="primary-button" id="retry-email">${escapeHTML(t("retry_email"))}</button>` : ""}</section>`
     : `<form id="human-review-form" class="human-review-form"><strong>${escapeHTML(t("human_approval"))}</strong><label>${escapeHTML(t("outcome"))}<select name="outcome"><option value="covered">${escapeHTML(t("covered"))}</option><option value="not_covered">${escapeHTML(t("not_covered"))}</option><option value="undetermined">${escapeHTML(t("undetermined"))}</option></select></label><label>${escapeHTML(t("delivery"))}<select name="delivery_channel"><option value="email">${escapeHTML(t("email"))}</option><option value="call">${escapeHTML(t("call"))}</option></select></label><button class="primary-button" type="submit">${escapeHTML(t("approve_send"))}</button></form>`;
@@ -381,6 +413,8 @@ function renderAdminDetail(item) {
     ${highlightPanel}
     <p class="detail-section-title">${escapeHTML(t("extracted_evidence"))} (${evidence.length})</p>
     ${evidence.length ? evidence.map((row) => `<div class="admin-file"><span><strong>${escapeHTML(row.evidence_id)}</strong><br>${escapeHTML(row.claim)}</span><small>${Math.round(row.confidence * 100)}%</small></div>`).join("") : `<small>${escapeHTML(t("no_evidence"))}</small>`}
+    ${ragPanel}
+    ${tracePanel}
     ${decisionPanel}
     ${finalPanel}
     <div class="admin-actions"><button class="primary" data-status="in_review">${escapeHTML(t("take_case"))}</button><button data-status="needs_human_review">${escapeHTML(t("request_review"))}</button><button data-status="awaiting_client_documents">${escapeHTML(t("request_docs"))}</button></div>`;

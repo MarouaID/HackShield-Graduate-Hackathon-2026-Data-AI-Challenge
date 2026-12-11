@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .extractors import CLAIMS_PATH, DATA_ROOT, extract_claim_evidence, extract_image_evidence
+from .extractors import CLAIMS_PATH, DATA_ROOT, extract_claim_evidence
 
 
 POLICIES_PATH = DATA_ROOT / "synthetic-dataset" / "policies.json"
@@ -258,7 +258,6 @@ def load_and_extract(
     claim_id: str,
     claims_path: Path = CLAIMS_PATH,
     policies_path: Path = POLICIES_PATH,
-    image_model: Path | None = None,
 ) -> dict[str, Any]:
     """Load one claim and policy, validate them, and extract form/document evidence."""
     raw_claim = _load_claim(read_json(claims_path), claim_id)
@@ -273,12 +272,6 @@ def load_and_extract(
     if validation["status"] != "invalid_input":
         try:
             result["extraction"] = extract_claim_evidence(claim_id, claims_path)
-            result["image_analysis"] = extract_image_evidence(
-                claim_id, claims_path, image_model
-            )
-            result["extraction"]["evidences"].extend(
-                result["image_analysis"]["evidences"]
-            )
         except (OSError, RuntimeError, ValueError) as exc:
             result["extraction_error"] = {
                 "status": "extraction_failed",
@@ -295,15 +288,10 @@ def main() -> int:
     parser.add_argument("claim_id", help="For example: CLM-SYN-001")
     parser.add_argument("--claims", type=Path, default=CLAIMS_PATH)
     parser.add_argument("--policies", type=Path, default=POLICIES_PATH)
-    parser.add_argument(
-        "--image-model",
-        type=Path,
-        help="Optional local trained YOLO checkpoint (for example best.pt).",
-    )
     args = parser.parse_args()
 
     try:
-        result = load_and_extract(args.claim_id, args.claims, args.policies, args.image_model)
+        result = load_and_extract(args.claim_id, args.claims, args.policies)
     except (ValueError, KeyError) as exc:
         result = {"validation": {"status": "invalid_input", "errors": [str(exc)]}}
     print(json.dumps(result, indent=2, ensure_ascii=False, default=asdict))

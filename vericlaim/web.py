@@ -72,8 +72,7 @@ DEMO_USERS = {
     },
 }
 UPLOAD_TYPES = {
-    ".pdf": "pdf", ".txt": "pdf", ".png": "image", ".jpg": "image",
-    ".jpeg": "image", ".webp": "image", ".svg": "image",
+    ".pdf": "pdf",
 }
 
 
@@ -211,7 +210,6 @@ def get_case_payload(claim_id: str) -> dict:
         "evidence_store": _json_value(evidence_store),
         "evidence_store_status": "partial_person_a",
         "contract_clause_ids": _contract_clause_ids(),
-        "image_analysis": _json_value(result.get("image_analysis", {})),
         "extraction_error": result.get("extraction_error"),
         "decision_engine": {
             "status": "not_integrated",
@@ -333,7 +331,8 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 "owner_email": item["owner_email"],
                 "validation": item["validation"],
                 "evidence_store": item["evidence_store"],
-                "image_analysis": item["image_analysis"],
+                "rag_analysis": item.get("rag_analysis"),
+                "pipeline_trace": item.get("pipeline_trace"),
                 "human_review_reasons": item["human_review_reasons"],
                 "decision_status": "integrated",
                 "decision": item.get("decision"),
@@ -393,6 +392,9 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
         files = payload.get("files", [])
         if not isinstance(files, list) or len(files) > MAX_FILES:
             self._json(400, {"error": f"Provide at most {MAX_FILES} files."})
+            return
+        if not files:
+            self._json(400, {"error": "Provide one PDF repair estimate."})
             return
         claim_id = "CLM-NX-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(2).upper()
         claim_dir = UPLOADS_DIR / claim_id
@@ -481,15 +483,6 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                         CONTRACT_PATH,
                         claim_id=claim_id,
                     )
-                    image_analysis = analysis.get("image_analysis", {"status": "not_run", "errors": []})
-                    photos = [
-                        row for row in attachments
-                        if row["type"] == "image" and Path(row["filename"]).suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
-                    ]
-                    if photos and image_analysis.get("status") in {"model_unavailable", "extraction_failed"}:
-                        image_errors = image_analysis.get("errors", [])
-                        extraction_errors.extend(image_errors)
-                        reasons.extend(image_errors)
                 except (OSError, RuntimeError, ValueError, KeyError) as exc:
                     extraction_errors.append(f"Complete analysis failed: {exc}")
                     reasons.append(f"Complete analysis failed: {exc}")
@@ -537,7 +530,15 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 decision_for_users = None
                 human_review_case = None
                 retrieval = {"clauses": []}
-                image_analysis = {"status": "not_run", "errors": []}
+                rag_analysis = {"status": "not_run", "error": "Complete analysis could not run."}
+                pipeline_trace = {
+                    "input_validation": "failed" if validation["errors"] else "ok",
+                    "pdf_extraction": {"status": "unknown", "documents": [], "error_count": len(fallback_issues)},
+                    "retrieval": {"status": "not_run", "clauses": []},
+                    "ollama": {"status": "not_run", "model": None, "latency_ms": None, "citations_valid": False, "error": fallback_issues[0]},
+                    "decision_engine": "not_run",
+                    "decision_citations_valid": False,
+                }
                 status = "needs_human_review"
             status_message = {
                 "awaiting_human_approval": "Analyse terminée. La recommandation et ses preuves attendent l’approbation d’un gestionnaire.",
@@ -561,8 +562,9 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 "decision": decision_for_users,
                 "final_decision": None,
                 "retrieval": retrieval,
+                "rag_analysis": _json_value(analysis.get("rag_analysis")) if analysis else rag_analysis,
+                "pipeline_trace": _json_value(analysis.get("pipeline_trace")) if analysis else pipeline_trace,
                 "human_review_case": human_review_case,
-                "image_analysis": _json_value(image_analysis),
                 "human_review_reasons": reasons + (analysis.get("evidence_store", {}).get("consistency", {}).get("issues", []) if analysis and status != "decision_ready" else []),
                 "claim_directory": str(claim_dir.resolve()),
             }

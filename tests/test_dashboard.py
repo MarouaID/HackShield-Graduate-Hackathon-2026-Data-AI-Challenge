@@ -16,6 +16,10 @@ from vericlaim.web import (
 )
 
 
+ROOT = Path(__file__).resolve().parents[1]
+PDF_FIXTURE = ROOT / "tests" / "fixtures" / "repair-estimate.pdf"
+
+
 class _SubmissionHarness:
     def __init__(self, payload: dict) -> None:
         self.payload = payload
@@ -49,20 +53,13 @@ class DashboardTests(unittest.TestCase):
 
     def _submit_synthetic_claim(
         self,
-        include_image: bool = False,
         incident_type: str = "collision",
         incident_date: str = "2026-11-17",
     ) -> dict:
-        text = "Repair total: 1450 EUR\nRepair zone: left front door\n"
         files = [{
-            "filename": "estimate.txt",
-            "content_base64": base64.b64encode(text.encode()).decode(),
+            "filename": "estimate.pdf",
+            "content_base64": base64.b64encode(PDF_FIXTURE.read_bytes()).decode(),
         }]
-        if include_image:
-            files.append({
-                "filename": "damage.jpg",
-                "content_base64": base64.b64encode(b"synthetic image placeholder").decode(),
-            })
         payload = {
             "incident_date": incident_date,
             "incident_type": incident_type,
@@ -93,16 +90,36 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(any(item["evidence_id"] == "ev-pdf-estimate-amount" for item in claim["evidence_store"]["evidences"]))
         attrs = [item["attributes"] for item in claim["evidence_store"]["evidences"]]
         self.assertTrue(any(item.get("amount_eur") == 1450.0 for item in attrs))
-        self.assertTrue(any(item.get("zone") == "left front door" for item in attrs))
+        self.assertTrue(any(item.get("zone") == "aile avant gauche" for item in attrs))
         self.assertIn("fraud", claim["evidence_store"])
         self.assertIn("consistency", claim["evidence_store"])
+        self.assertIn("rag_analysis", claim)
+        self.assertIn("pipeline_trace", claim)
         self.assertEqual(claim["decision"]["decision"], "covered")
-        self.assertEqual(claim["attachments"][0]["filename"], "estimate.txt")
+        self.assertEqual(claim["attachments"][0]["filename"], "estimate.pdf")
 
-    def test_photo_without_local_model_is_flagged_for_human_review(self) -> None:
-        claim = self._submit_synthetic_claim(include_image=True)
-        self.assertEqual(claim["status"], "needs_human_review")
-        self.assertTrue(any("checkpoint" in reason.lower() or "model" in reason.lower() for reason in claim["human_review_reasons"]))
+    def test_non_pdf_upload_is_rejected(self) -> None:
+        payload = {
+            "incident_date": "2026-11-17",
+            "incident_type": "collision",
+            "policy_id": "POL-SYN-AUTO-001",
+            "estimated_amount_eur": "1450",
+            "description": "Synthetic side impact for the demo.",
+            "files": [{
+                "filename": "damage.jpg",
+                "content_base64": base64.b64encode(b"synthetic image placeholder").decode(),
+            }],
+        }
+        harness = _SubmissionHarness(payload)
+        with tempfile.TemporaryDirectory(dir=DATA_ROOT) as temporary:
+            temp_root = Path(temporary)
+            with patch("vericlaim.web.UPLOADS_DIR", temp_root), patch(
+                "vericlaim.web.LOCAL_STATE_DIR", temp_root / "state"
+            ), patch("vericlaim.web.SUBMISSIONS_PATH", temp_root / "state" / "submissions.json"):
+                VeriClaimHandler._create_submission(harness, {"email": "client@neurax.demo"})
+        self.assertIsNotNone(harness.response)
+        self.assertEqual(harness.response[0], 400)
+        self.assertIn("Unsupported file type", harness.response[1]["error"])
 
     def test_unsupported_incident_type_is_safe_human_review_in_portal(self) -> None:
         claim = self._submit_synthetic_claim(incident_type="bris_de_glace")
