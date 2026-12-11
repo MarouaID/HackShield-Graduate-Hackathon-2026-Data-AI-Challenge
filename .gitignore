@@ -9,7 +9,6 @@ node_modules/
 data/raw/
 data/local-demo/
 .local-demo/
-<<<<<<< HEAD
 output/
 data/vehide/**
 !data/vehide/

@@ -44,6 +44,33 @@ LOCAL_STATE_DIR = Path(__file__).resolve().parents[1] / ".local-demo"
 UPLOADS_DIR = DATA_ROOT / "local-demo"
 SUBMISSIONS_PATH = LOCAL_STATE_DIR / "submissions.json"
 COMPLAINTS_PATH = LOCAL_STATE_DIR / "complaints.json"
+
+
+def _load_local_env() -> None:
+    """Load simple KEY=VALUE settings from the repo's ignored .env file.
+
+    Environment variables already set by the operating system take precedence.
+    This keeps secrets out of source code and works without an extra dependency.
+    """
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_local_env()
+
 SMTP_HOST = os.environ.get("VERICLAIM_SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("VERICLAIM_SMTP_PORT", "587"))
 SMTP_USERNAME = os.environ.get("VERICLAIM_SMTP_USERNAME", "")

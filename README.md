@@ -44,6 +44,7 @@ Depuis la racine du dépôt :
 ```bash
 python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests -v
+python3 scripts/evaluate.py
 python3 -m vericlaim CLM-SYN-001
 ```
 
@@ -64,6 +65,25 @@ Comptes locaux de démonstration :
 Client       client@neurax.demo / client-demo
 Gestionnaire admin@neurax.demo  / admin-demo
 ```
+
+### Notifications email SMTP (optionnelles)
+
+L'application peut envoyer la confirmation de dépôt, une notification au
+gestionnaire et le résultat après son approbation. Pour activer SMTP, copiez
+`.env.example` en `.env`, renseignez les paramètres SMTP et utilisez une vraie
+adresse contrôlée pour `VERICLAIM_CLIENT_EMAIL` et
+`VERICLAIM_ADMIN_NOTIFICATION_EMAIL` :
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Redémarrez le serveur après modification. Les variables système définies dans
+Windows ont priorité sur `.env`. Le serveur utilise STARTTLS sur le port 587 ou
+SMTPS sur le port 465. Sans configuration ou en cas d'échec, l'état du message
+reste visible dans le dossier ; l'email de résultat ne part qu'après validation
+humaine. Le fichier `.env` est ignoré par Git ; ne partagez ni ne commitez ses
+secrets. L'envoi réel reste à valider avec les identifiants SMTP de l'équipe.
 
 ## Ollama local
 
@@ -127,7 +147,7 @@ et le contrat sont dans `data/synthetic-dataset/`.
 - Le retrieval contractuel est lexical et déterministe ; aucune base vectorielle n'est requise pour le petit contrat synthétique.
 - Le score de fraude est une heuristique explicable, pas une preuve de fraude ni un modèle statistique entraîné.
 - La confiance des preuves est heuristique et ne constitue pas une probabilité calibrée.
-- Les emails réels, le stockage cloud et l'authentification de production sont hors périmètre.
+- SMTP peut être configuré localement, mais l'envoi réel doit être validé avec les identifiants de l'équipe ; le stockage cloud et l'authentification de production restent hors périmètre.
 
 Le prototype est destiné à une démonstration locale sur données synthétiques,
 pas à traiter de vrais dossiers d'assurance.
