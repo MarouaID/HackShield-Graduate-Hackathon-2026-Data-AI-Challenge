@@ -1,0 +1,225 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{microtype}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!60!black}
+\pagestyle{fancy}
+\fancyhf{}
+\setlength{\headheight}{14pt}
+\lhead{HackShield Graduate Hackathon E2}
+\rhead{NeuraX -- VeriClaim}
+\cfoot{\thepage}
+\setlist{itemsep=2pt,topsep=3pt}
+\definecolor{codebg}{RGB}{246,247,249}
+\lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{codebg},breaklines=true,frame=single,columns=fullflexible}
+\title{\textbf{VeriClaim}\\Assistant explicable d'analyse de sinistres automobiles\\[4pt]\large Rapport technique et d'évaluation}
+\author{Équipe NeuraX}
+\date{HackShield Graduate Hackathon E2\\11 décembre 2026}
+\begin{document}
+\maketitle
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Équipe} & \textbf{Membre} & \textbf{Email de contact enregistré dans Git} \\
+\midrule
+NeuraX & Maroua Idomar & \href{mailto:m.idomar3821@uca.ac.ma}{m.idomar3821@uca.ac.ma} \\
+NeuraX & Aghrib Azar & \href{mailto:aghribazar@gmail.com}{aghribazar@gmail.com} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent\textit{Coordonnées de l'équipe NeuraX fournies pour le rapport de soumission.}
+\clearpage
+\thispagestyle{empty}
+\vspace*{\fill}
+\begin{center}
+\begin{minipage}{0.86\textwidth}
+\begin{abstract}
+VeriClaim est un prototype local qui transforme un formulaire de sinistre automobile et un devis PDF lisible en un dossier de preuves structuré, puis en une recommandation de couverture traçable. La chaîne valide les entrées, extrait les informations, recherche les clauses contractuelles pertinentes, calcule des signaux de risque explicables et oriente les cas incomplets ou contradictoires vers une revue humaine. Le modèle de langage local est facultatif et ne prend pas la décision finale. Sur les quatre scénarios synthétiques fournis, les décisions et routes correspondent aux attentes dans 4 cas sur 4. Ces résultats démontrent le fonctionnement sur le jeu de référence, mais ne mesurent pas la généralisation ni une performance statistique de détection de fraude.
+\end{abstract}
+\end{minipage}
+\end{center}
+\vspace*{\fill}
+\clearpage
+\tableofcontents
+\clearpage
+\section{Introduction et problématique}
+Le traitement d'un sinistre automobile implique de comparer des informations provenant de plusieurs pièces : déclaration, devis, contrat et, dans un système complet, photographies ou autres documents. Cette vérification manuelle peut être longue et les éléments qui justifient une décision doivent rester faciles à retrouver.
+Le projet VeriClaim vise à automatiser une partie du tri et de l'analyse sans masquer les sources utilisées. Le prototype doit produire des preuves structurées, retrouver les clauses applicables et reconnaître les situations où il ne dispose pas d'assez d'information. Il s'agit d'un outil de démonstration et d'aide à l'analyse : il ne représente pas un système opérationnel d'AXA et ne prend pas de décision d'assurance réelle.
+\section{Objectifs et périmètre}
+Le travail livré met en oeuvre le parcours intermédiaire demandé : formulaire structuré et document PDF, EvidenceStore, recherche de clauses, risque explicable, citations contrôlées et traitement des cas nécessitant une intervention humaine.
+\paragraph{Périmètre réellement évalué.}
+Les essais quantitatifs portent sur les quatre dossiers synthétiques \texttt{CLM-SYN-001} à \texttt{CLM-SYN-004} et sur une perturbation où le devis est retiré. Le PDF est un document synthétique avec texte extractible. L'analyse par modèle de vision n'est pas incluse dans les résultats. VehiDE n'a pas été téléchargé ni utilisé pour entraîner ou évaluer un modèle.
+\section{Architecture et workflow implémentés}
+Le prototype comporte une interface Web client et un espace gestionnaire, un service Python local, des validateurs, les extracteurs, le moteur de recherche contractuel, les règles de cohérence et la décision contrôlée. La persistance de démonstration est locale. L'envoi de résultat par email a été retiré : après validation humaine, le gestionnaire appelle le client et consigne l'appel. L'email sert uniquement à l'authentification de démonstration.
+\begin{lstlisting}
+Client: formulaire + PDF
+          |
+          v
+Validation du dossier et de la police
+          |
+          v
+Extracteurs formulaire / PDF
+          |
+          v
+EvidenceStore valide (JSON Schema)
+          |
+          +----> retrieval lexical de clauses
+          |           |
+          |           +----> explication Ollama optionnelle
+          v
+Cohérence + signaux de risque + règles Python
+          |
+          v
+Contrôle des citations et décision proposée
+          |
+          v
+Revue humaine obligatoire dans le portail
+          |
+          v
+Appel consigné et statut visible au client
+\end{lstlisting}
+\subsection{Frontière de preuve et contrôle}
+Chaque preuve contient un identifiant \texttt{ev-...}, un type de source, une référence, une affirmation, un score de confiance d'extraction et des attributs. Le schéma JSON Schema valide la structure. Les clauses \texttt{C-01} à \texttt{C-05} sont recherchées dans le contrat synthétique. La décision déterministe consomme l'EvidenceStore et les clauses récupérées, plutôt que les fichiers bruts. Les citations inconnues sont rejetées ou remplacées par un fallback observable. La validité des identifiants est automatisée ; l'adéquation sémantique entre chaque citation et la conclusion demande encore une inspection humaine.
+\subsection{Rôle du modèle de langage}
+Ollama et \texttt{qwen2.5:3b} peuvent produire une explication structurée avec citations en mode local. Cette étape est facultative. Le modèle ne sélectionne pas librement le workflow et ne détermine pas seul la couverture : le coordinateur et les règles métier Python gardent le contrôle. Si Ollama est absent ou renvoie une sortie invalide, le pipeline conserve un résultat observable avec son chemin de secours.
+\section{Données et sources}
+\begin{longtable}{p{0.22\linewidth}p{0.34\linewidth}p{0.34\linewidth}}
+\toprule
+\textbf{Donnée} & \textbf{Usage} & \textbf{Source / statut} \\
+\midrule
+Jeu synthétique de sinistres & Formulaires, polices, clauses et résultats attendus des quatre cas & \texttt{data/synthetic-dataset/} dans le dépôt de départ ; données fictives fournies par le hackathon. \\
+PDF de réparation synthétique & Vérifier l'extraction de texte PDF et les champs du devis & Fixture locale incluse dans les tests ; contenu synthétique. \\
+Données téléversées dans la démo & Essai du parcours client vers gestionnaire & Fichiers fictifs uniquement ; aucune donnée client réelle. \\
+VehiDE & Dataset de dommages évoqué par le sujet pour une future vision par ordinateur & Non téléchargé et non utilisé dans cette évaluation. \\
+\bottomrule
+\end{longtable}
+Aucun dataset réel de fraude avec labels indépendants n'a été employé. Les quatre cas de référence sont visibles et ne constituent pas un jeu de test indépendant.
+\section{Technologies, modèles et algorithmes}
+\begin{itemize}
+\item \textbf{Python} : validation, orchestration déterministe, extraction et règles métier.
+\item \textbf{pypdf} : extraction de texte des PDF comportant une couche textuelle.
+\item \textbf{jsonschema} : validation du contrat EvidenceStore.
+\item \textbf{Recherche lexicale déterministe} : sélection des clauses et alias du petit contrat synthétique ; aucune base vectorielle n'est requise.
+\item \textbf{Ollama, qwen2.5:3b (facultatif)} : génération locale d'explications structurées, soumises à validation de schéma et des citations.
+\item \textbf{HTML, CSS et JavaScript sans framework} : portail client et espace gestionnaire interactifs.
+\item \textbf{unittest} : suite de tests automatisés.
+\end{itemize}
+Le score de fraude est une heuristique déterministe. Les signaux incluent une date incohérente, un montant incohérent et un document manquant. Les scores ne sont ni des probabilités calibrées ni des preuves de fraude.
+\section{Modifications du projet de départ}
+Les modifications principales apportées au kit initial sont :
+\begin{itemize}
+\item implémentation d'une chaîne exécutable et d'une interface Web de dépôt et de revue ;
+\item extraction des champs du formulaire et du devis PDF, création des preuves et normalisation des noms internes ;
+\item validation du EvidenceStore et des sorties, avec rejet des citations absentes ;
+\item retrieval des clauses et génération locale d'explications facultative ;
+\item calcul explicable de cohérence et de risque, décision/routage séparés et cas de revue humaine ;
+\item journalisation de traitement, résultat structuré, évaluation reproductible et documentation ;
+\item communication du résultat limitée à l'appel téléphonique consigné par un gestionnaire.
+\end{itemize}
+\section{Protocole expérimental}
+Les résultats numériques proviennent de \texttt{results/evaluation-latest.json}, généré par \texttt{python scripts/evaluate.py}. Chaque cas est comparé au résultat attendu fourni. La latence est mesurée 20 fois par dossier, soit 80 exécutions, en processus et sans démarrage serveur ni réseau. Les citations sont contrôlées automatiquement quant à l'existence de leur identifiant. Le contenu sémantique des citations n'est pas évalué automatiquement.
+Un test de perturbation supprime le devis du dossier \texttt{CLM-SYN-001}. Le protocole vérifie que le système s'abstient de conclure, demande une revue humaine et expose le signal \texttt{missing\_document}. Le rapport de résultats du dépôt indique également 25 tests automatisés réussis et des essais manuels du flux PDF/RAG. Ce chiffre est rapporté depuis la dernière exécution enregistrée dans la documentation ; il n'est pas présenté comme une nouvelle exécution pendant la préparation de ce rapport.
+\section{Résultats}
+\subsection{Décisions et routage}
+\begin{center}
+\begin{tabular}{llllrr}
+\toprule
+\textbf{Cas} & \textbf{Attendu} & \textbf{Sortie} & \textbf{Route} & \textbf{Risque} & \textbf{Éligible} \\
+\midrule
+001 & couvert & couvert & automatique & 0,12 & 1\,550 EUR \\
+002 & revue humaine & indéterminé & revue humaine & 0,32 & -- \\
+003 & revue fraude & indéterminé & revue fraude & 0,82 & -- \\
+004 & non couvert & non couvert & automatique & 0,12 & 0 EUR \\
+\bottomrule
+\end{tabular}
+\end{center}
+La correspondance décision-route est \textbf{4/4 (100\,\%)} sur ce jeu. La sortie de \texttt{CLM-SYN-001} applique la franchise de 300 EUR à un devis de 1\,850 EUR et obtient 1\,550 EUR. Le système ne présente pas le score élevé du cas 003 comme une accusation : il signale des incohérences et transmet le dossier à une revue fraude.
+La route \texttt{automatic} décrit la recommandation du moteur sur ce cas de référence ; dans le portail, le résultat final reste soumis à l'approbation d'un gestionnaire avant communication au client.
+\subsection{Citations, revue humaine et perturbation}
+Les 4 décisions ont des identifiants de preuves et clauses existants : \textbf{4/4 (100\,\%)} selon le contrôle de présence. Le cas 001 cite les preuves du formulaire et du devis, ainsi que \texttt{C-01} et \texttt{C-05}; le cas 002 cite \texttt{C-03}; le cas 003 cite \texttt{C-01} et \texttt{C-04}; le cas 004 cite \texttt{C-02}. Le soutien sémantique de chaque citation reste soumis à une revue humaine.
+Deux dossiers sur quatre sont routés vers une revue humaine ou fraude : \textbf{50\,\%}. Après retrait du devis, le cas perturbé devient \texttt{undetermined}, passe en \texttt{human\_review}, signale \texttt{missing\_document} et conserve un dossier exploitable.
+\subsection{Métriques disponibles}
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+\textbf{Mesure} & \textbf{Résultat enregistré} \\
+\midrule
+Concordance décision + routage & 4/4 = 100\,\% \\
+Décisions avec citations existantes & 4/4 = 100\,\% \\
+Taux d'orientation revue humaine/fraude & 2/4 = 50\,\% \\
+Latence moyenne pipeline déterministe & 2,077 ms \\
+Latence p95 (rang le plus proche) & 2,767 ms \\
+Latence maximale observée & 3,422 ms \\
+Coût externe estimé par cas en mode déterministe & 0 EUR \\
+Métriques fraude (précision, rappel, F1) & non calculées : labels indépendants insuffisants \\
+\bottomrule
+\end{tabular}
+\end{center}
+Les coûts n'incluent pas le matériel, l'électricité ou le temps de développement. Les mesures de latence n'incluent ni Ollama, ni le serveur, ni le réseau ou le démarrage du processus.
+\section{Exemples de prédictions, erreurs et faux positifs}
+\paragraph{Prédictions correctes sur le jeu fourni.}
+\texttt{CLM-SYN-001} est couvert avec franchise appliquée ; \texttt{CLM-SYN-002} s'abstient en raison du devis manquant ; \texttt{CLM-SYN-003} signale les contradictions et dirige le cas vers la revue fraude sans accuser l'assuré ; \texttt{CLM-SYN-004} est refusé selon la clause d'exclusion.
+\paragraph{Erreur ou dégradation gérée.}
+Quand le devis est absent, le système ne remplace pas la valeur manquante par une supposition : il rend un résultat indéterminé, signale la pièce et conserve l'état pour le gestionnaire. Un PDF sans couche textuelle n'est pas couvert par l'extracteur actuel : l'OCR est hors périmètre. Les images SVG de démonstration ne sont pas analysées par un modèle photo.
+\paragraph{Faux positifs.}
+Il n'existe pas de labels indépendants suffisants pour mesurer les faux positifs ou négatifs. Le cas 003 est un scénario synthétique construit avec des contradictions ; il ne permet pas d'estimer le comportement sur des dossiers réels. Une incohérence peut résulter d'une erreur de saisie ou de document et ne doit pas être interprétée comme une fraude prouvée. Le taux de faux positifs est donc \textbf{non mesuré}.
+\section{Sécurité, coûts et limites}
+\begin{itemize}
+\item Données synthétiques uniquement ; ne pas déposer de données personnelles, secrets ou vrais numéros dans le dépôt.
+\item L'authentification du portail et le stockage local sont destinés à la démonstration, pas à la production.
+\item Les scans PDF nécessitent OCR, non inclus.
+\item Aucune détection ou segmentation automobile n'a été évaluée ; VehiDE et un checkpoint entraîné ne sont pas présents.
+\item Quatre cas ne permettent pas de conclure à une généralisation. Les données visibles ont servi au développement et à l'évaluation de référence.
+\item Les scores de risque et de confiance sont heuristiques ; aucune calibration sur un corpus indépendant n'a été réalisée.
+\item Le retrieval est lexical ; une évaluation sur des contrats plus vastes est nécessaire.
+\item Le mode déterministe a un coût externe estimé nul ; l'usage d'Ollama requiert une machine locale et son temps d'exécution doit être mesuré séparément.
+\item Les résultats finaux nécessitent une validation humaine. Le portail enregistre l'appel du gestionnaire ; aucun email de résultat n'est envoyé.
+\end{itemize}
+\section{Défis rencontrés et améliorations futures}
+Les principaux défis concernent l'alignement des noms de champs entre extracteurs et contrat, la robustesse des PDF, la validation des citations et la séparation entre recommandation de prototype et décision humaine. La prochaine étape devrait inclure :
+\begin{enumerate}
+\item créer un jeu indépendant annoté, incluant des erreurs de saisie et des cas non vus ;
+\item mesurer précision/rappel par champ, support sémantique des citations, faux positifs et faux négatifs ;
+\item ajouter OCR pour PDF scannés, avec indicateurs de qualité ;
+\item obtenir les autorisations nécessaires, préparer les annotations de VehiDE et évaluer un détecteur d'images avec un split documenté ;
+\item mesurer séparément les coûts et latences avec Ollama et l'analyse d'images ;
+\item renforcer l'authentification, la protection des fichiers, la journalisation et les contrôles de confidentialité avant tout déploiement cloud.
+\end{enumerate}
+\section{Checklist de livraison et démonstration}
+\begin{itemize}
+\item[ ] Dépôt avec instructions d'installation : README.
+\item[ ] Prototype exécutable sur dossiers synthétiques.
+\item[ ] Contrat EvidenceStore et validation de schéma.
+\item[ ] Décisions citées et contrôle des identifiants.
+\item[ ] Score de fraude explicable et cas de revue humaine.
+\item[ ] Protocole et chiffres de référence documentés.
+\item[ ] Limites, coût et latence exposés.
+\item[ ] Aucune donnée réelle de client ni secret dans les données de démonstration.
+\end{itemize}
+\paragraph{Parcours de démonstration conseillé (5 à 8 minutes).}
+Présenter un dossier entrant ; montrer l'extraction du formulaire et du PDF ; ouvrir l'EvidenceStore et ses preuves ; afficher clauses, score, recommandation et citations ; traiter \texttt{CLM-SYN-003} ou le test perturbé ; terminer par le statut de revue humaine et les limites.
+\paragraph{Questions du jury.}
+\begin{description}
+\item[Déterministe ou probabiliste ?] Validation, extraction de champs structurés, recherche lexicale et décision sont contrôlées par du code/règles. Ollama est probabiliste et facultatif pour l'explication ; sa sortie est validée.
+\item[Comment empêcher l'arbitre de lire les pièces brutes ?] Le composant de décision reçoit l'EvidenceStore validé et les clauses récupérées ; l'interface n'envoie pas les chemins de fichiers au raisonneur.
+\item[Comment détecter une citation inventée ?] Vérifier chaque ID contre l'EvidenceStore et le registre des clauses ; rejeter les citations absentes. Vérifier séparément que le texte cité soutient la conclusion.
+\item[Quels cas vont à un humain ?] Pièce nécessaire manquante, incohérence, score/risque élevé, confiance insuffisante ou sortie invalide.
+\item[Quelles mesures et erreurs restent ?] Le jeu donne 4/4 en concordance décision-route et 100\,\% de références existantes, mais pas de mesure de fraude généralisable ni de support sémantique automatisé.
+\end{description}
+\section{Conclusion}
+Le prototype fournit une chaîne explicable, reproductible et avec supervision humaine pour des scénarios synthétiques, fondée sur formulaire et PDF textuel. Les résultats montrent que les quatre routes attendues et la perturbation du devis sont traitées de façon cohérente dans ce jeu limité. Ils ne prouvent pas une performance de production ni une capacité de détecter la fraude ou les dommages visuels en conditions réelles. La valeur principale de la démonstration est la traçabilité, l'abstention lorsque l'information manque et la séparation entre indicateur de risque et décision humaine.
+\vfill
+\noindent\textbf{Sources internes :} \texttt{BRIEF.md}, \texttt{ARCHITECTURE.md}, \texttt{DATASETS.md}, \texttt{EVALUATION.md}, \texttt{EVALUATOR\_GUIDE.md}, \texttt{RESULTS\_EXPECTATIONS.md}, \texttt{RESULTS\_REPORT.md} et \texttt{results/evaluation-latest.json} du fork NeuraX.
+\end{document}
+

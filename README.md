@@ -110,6 +110,10 @@ Le rapport de soumission est disponible en PDF dans
 [`report/Rapport_NeuraX_VeriClaim.pdf`](report/Rapport_NeuraX_VeriClaim.pdf),
 avec sa source LaTeX dans [`report/main.tex`](report/main.tex).
 
+Les fichiers partagés pour la démonstration sont regroupés dans [`demo/`](demo/) :
+la vidéo, le rapport PDF et sa source LaTeX, ainsi que deux devis PDF synthétiques
+pour vérifier une extraction cohérente et une extraction contradictoire.
+
 Un exemple de décision est disponible dans
 [`results/example-decision.json`](results/example-decision.json).
 
