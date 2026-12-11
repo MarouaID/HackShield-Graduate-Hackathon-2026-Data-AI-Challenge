@@ -1,0 +1,206 @@
+{
+  "claim": {
+    "claim_id": "CLM-SYN-003",
+    "domain": "auto",
+    "policy_id": "POL-SYN-AUTO-003",
+    "incident_date": "2026-11-25",
+    "incident_type": "collision",
+    "description": "Major damage reported after an alleged overnight incident.",
+    "estimated_amount_eur": 9800.0
+  },
+  "evidence_store": {
+    "claim_id": "CLM-SYN-003",
+    "domain": "auto",
+    "evidences": [
+      {
+        "evidence_id": "ev-form-incident-date",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/date",
+        "claim": "La date du sinistre déclaré est le 2026-11-25.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_date": "2026-11-25"
+        }
+      },
+      {
+        "evidence_id": "ev-form-description",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/description",
+        "claim": "La description déclarée est : Major damage reported after an alleged overnight incident.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_description": "Major damage reported after an alleged overnight incident."
+        }
+      },
+      {
+        "evidence_id": "ev-form-estimated-amount",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/estimated_amount_eur",
+        "claim": "Le montant estimé déclaré est de 9800 EUR.",
+        "confidence": 1.0,
+        "attributes": {
+          "amount_eur": 9800.0
+        }
+      },
+      {
+        "evidence_id": "ev-form-incident-type",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/type",
+        "claim": "Le type déclaré du sinistre est collision.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_type": "collision"
+        }
+      },
+      {
+        "evidence_id": "ev-policy-coverage",
+        "source_type": "contract",
+        "source_ref": "policy:POL-SYN-AUTO-003#coverage",
+        "claim": "La police POL-SYN-AUTO-003 contient les garanties : collision_damage.",
+        "confidence": 1.0,
+        "attributes": {
+          "policy_id": "POL-SYN-AUTO-003",
+          "coverage": [
+            "collision_damage"
+          ],
+          "deductible_eur": 750.0,
+          "effective_from": "2026-06-01",
+          "effective_to": "2026-12-31"
+        }
+      },
+      {
+        "evidence_id": "ev-pdf-estimate-amount",
+        "source_type": "pdf",
+        "source_ref": "repair-estimate.txt#Montant total TTC",
+        "claim": "Le devis de réparation indique un montant de 1850 EUR TTC.",
+        "confidence": 0.99,
+        "attributes": {
+          "amount_eur": 1850.0
+        }
+      },
+      {
+        "evidence_id": "ev-pdf-estimate-date",
+        "source_type": "pdf",
+        "source_ref": "repair-estimate.txt#Date du devis",
+        "claim": "La date du devis est le 2026-11-18.",
+        "confidence": 0.99,
+        "attributes": {
+          "estimate_date": "2026-11-18"
+        }
+      },
+      {
+        "evidence_id": "ev-pdf-estimate-zone",
+        "source_type": "pdf",
+        "source_ref": "repair-estimate.txt#Zone",
+        "claim": "Le devis mentionne la zone suivante : aile avant gauche et portiere avant gauche.",
+        "confidence": 0.95,
+        "attributes": {
+          "zone": "aile avant gauche et portiere avant gauche"
+        }
+      },
+      {
+        "evidence_id": "ev-contract-c-01",
+        "source_type": "contract",
+        "source_ref": "auto-policy-synthetic.md#C-01",
+        "claim": "Collision damage is covered when the incident occurs between the policy effective dates and the reported damage is consistent with the declared event.",
+        "confidence": 1.0,
+        "attributes": {
+          "clause_id": "C-01",
+          "title": "Collision damage"
+        }
+      },
+      {
+        "evidence_id": "ev-contract-c-04",
+        "source_type": "contract",
+        "source_ref": "auto-policy-synthetic.md#C-04",
+        "claim": "Material contradictions between the declared date, the damage description, the repair estimate and available history require a fraud review. A fraud signal is not, by itself, proof of fraud.",
+        "confidence": 1.0,
+        "attributes": {
+          "clause_id": "C-04",
+          "title": "Fraud review"
+        }
+      }
+    ],
+    "fraud": {
+      "score": 0.82,
+      "signals": [
+        "date_inconsistency",
+        "amount_inconsistency"
+      ]
+    },
+    "consistency": {
+      "status": "inconsistent",
+      "issues": [
+        "La date du devis est antérieure à la date déclarée du sinistre.",
+        "Le montant déclaré diffère significativement du devis."
+      ]
+    }
+  },
+  "retrieval": {
+    "clauses": [
+      {
+        "clause_id": "C-01",
+        "title": "Collision damage",
+        "text": "Collision damage is covered when the incident occurs between the policy effective dates and the reported damage is consistent with the declared event.",
+        "source_ref": "auto-policy-synthetic.md#C-01"
+      },
+      {
+        "clause_id": "C-04",
+        "title": "Fraud review",
+        "text": "Material contradictions between the declared date, the damage description, the repair estimate and available history require a fraud review. A fraud signal is not, by itself, proof of fraud.",
+        "source_ref": "auto-policy-synthetic.md#C-04"
+      }
+    ]
+  },
+  "decision": {
+    "claim_id": "CLM-SYN-003",
+    "decision": "undetermined",
+    "route": "fraud_review",
+    "fraud_score": 0.82,
+    "fraud_signals": [
+      "date_inconsistency",
+      "amount_inconsistency"
+    ],
+    "eligible_amount_eur": null,
+    "evidence_ids": [
+      "ev-form-estimated-amount",
+      "ev-form-incident-date",
+      "ev-form-incident-type",
+      "ev-pdf-estimate-amount",
+      "ev-pdf-estimate-date"
+    ],
+    "contract_clauses": [
+      "C-01",
+      "C-04"
+    ],
+    "citations": [
+      "ev-form-estimated-amount",
+      "ev-form-incident-date",
+      "ev-form-incident-type",
+      "ev-pdf-estimate-amount",
+      "ev-pdf-estimate-date",
+      "C-01",
+      "C-04"
+    ],
+    "confidence": 0.68,
+    "needs_human_review": true,
+    "explanation": "Des contradictions entre les preuves imposent une revue humaine spécialisée."
+  },
+  "image_analysis": {
+    "status": "unsupported_image_format",
+    "errors": [
+      "SVG demo illustrations are not analyzed by the photo model: ../sample-claim/damage-left-side.svg"
+    ]
+  },
+  "human_review_case": {
+    "claim_id": "CLM-SYN-003",
+    "reason": "material_inconsistency",
+    "route": "fraud_review",
+    "priority": "high",
+    "status": "open",
+    "requested_actions": [
+      "review_contradictions",
+      "request_clarification"
+    ]
+  }
+}

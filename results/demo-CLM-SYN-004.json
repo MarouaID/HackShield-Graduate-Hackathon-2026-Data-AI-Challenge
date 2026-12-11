@@ -1,0 +1,174 @@
+{
+  "claim": {
+    "claim_id": "CLM-SYN-004",
+    "domain": "auto",
+    "policy_id": "POL-SYN-AUTO-004",
+    "incident_date": "2026-11-28",
+    "incident_type": "mechanical_failure",
+    "description": "Engine failure without a collision.",
+    "estimated_amount_eur": 3100.0
+  },
+  "evidence_store": {
+    "claim_id": "CLM-SYN-004",
+    "domain": "auto",
+    "evidences": [
+      {
+        "evidence_id": "ev-form-incident-date",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/date",
+        "claim": "La date du sinistre déclaré est le 2026-11-28.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_date": "2026-11-28"
+        }
+      },
+      {
+        "evidence_id": "ev-form-description",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/description",
+        "claim": "La description déclarée est : Engine failure without a collision.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_description": "Engine failure without a collision."
+        }
+      },
+      {
+        "evidence_id": "ev-form-estimated-amount",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/estimated_amount_eur",
+        "claim": "Le montant estimé déclaré est de 3100 EUR.",
+        "confidence": 1.0,
+        "attributes": {
+          "amount_eur": 3100.0
+        }
+      },
+      {
+        "evidence_id": "ev-form-incident-type",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/type",
+        "claim": "Le type déclaré du sinistre est mechanical_failure.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_type": "mechanical_failure"
+        }
+      },
+      {
+        "evidence_id": "ev-policy-coverage",
+        "source_type": "contract",
+        "source_ref": "policy:POL-SYN-AUTO-004#coverage",
+        "claim": "La police POL-SYN-AUTO-004 contient les garanties : third_party_liability.",
+        "confidence": 1.0,
+        "attributes": {
+          "policy_id": "POL-SYN-AUTO-004",
+          "coverage": [
+            "third_party_liability"
+          ],
+          "deductible_eur": 0.0,
+          "effective_from": "2026-01-01",
+          "effective_to": "2026-12-31"
+        }
+      },
+      {
+        "evidence_id": "ev-pdf-estimate-amount",
+        "source_type": "pdf",
+        "source_ref": "repair-estimate.txt#Montant total TTC",
+        "claim": "Le devis de réparation indique un montant de 1850 EUR TTC.",
+        "confidence": 0.99,
+        "attributes": {
+          "amount_eur": 1850.0
+        }
+      },
+      {
+        "evidence_id": "ev-pdf-estimate-date",
+        "source_type": "pdf",
+        "source_ref": "repair-estimate.txt#Date du devis",
+        "claim": "La date du devis est le 2026-11-18.",
+        "confidence": 0.99,
+        "attributes": {
+          "estimate_date": "2026-11-18"
+        }
+      },
+      {
+        "evidence_id": "ev-pdf-estimate-zone",
+        "source_type": "pdf",
+        "source_ref": "repair-estimate.txt#Zone",
+        "claim": "Le devis mentionne la zone suivante : aile avant gauche et portiere avant gauche.",
+        "confidence": 0.95,
+        "attributes": {
+          "zone": "aile avant gauche et portiere avant gauche"
+        }
+      },
+      {
+        "evidence_id": "ev-contract-c-02",
+        "source_type": "contract",
+        "source_ref": "auto-policy-synthetic.md#C-02",
+        "claim": "Mechanical failure without an insured collision is excluded from `collision_damage` coverage.",
+        "confidence": 1.0,
+        "attributes": {
+          "clause_id": "C-02",
+          "title": "Mechanical failure"
+        }
+      },
+      {
+        "evidence_id": "ev-contract-c-03",
+        "source_type": "contract",
+        "source_ref": "auto-policy-synthetic.md#C-03",
+        "claim": "The claimant must provide a description of the incident and reasonable evidence of the damage. Missing evidence does not prove fraud; it requires human review.",
+        "confidence": 1.0,
+        "attributes": {
+          "clause_id": "C-03",
+          "title": "Evidence requirement"
+        }
+      }
+    ],
+    "fraud": {
+      "score": 0.12,
+      "signals": []
+    },
+    "consistency": {
+      "status": "consistent",
+      "issues": []
+    }
+  },
+  "retrieval": {
+    "clauses": [
+      {
+        "clause_id": "C-02",
+        "title": "Mechanical failure",
+        "text": "Mechanical failure without an insured collision is excluded from `collision_damage` coverage.",
+        "source_ref": "auto-policy-synthetic.md#C-02"
+      },
+      {
+        "clause_id": "C-03",
+        "title": "Evidence requirement",
+        "text": "The claimant must provide a description of the incident and reasonable evidence of the damage. Missing evidence does not prove fraud; it requires human review.",
+        "source_ref": "auto-policy-synthetic.md#C-03"
+      }
+    ]
+  },
+  "decision": {
+    "claim_id": "CLM-SYN-004",
+    "decision": "not_covered",
+    "route": "automatic",
+    "fraud_score": 0.12,
+    "fraud_signals": [],
+    "eligible_amount_eur": 0.0,
+    "evidence_ids": [
+      "ev-form-incident-type"
+    ],
+    "contract_clauses": [
+      "C-02"
+    ],
+    "citations": [
+      "ev-form-incident-type",
+      "C-02"
+    ],
+    "confidence": 0.96,
+    "needs_human_review": false,
+    "explanation": "La panne mécanique déclarée est exclue par le contrat synthétique."
+  },
+  "image_analysis": {
+    "status": "no_supported_images",
+    "errors": []
+  }
+}

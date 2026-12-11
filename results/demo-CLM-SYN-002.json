@@ -1,0 +1,168 @@
+{
+  "claim": {
+    "claim_id": "CLM-SYN-002",
+    "domain": "auto",
+    "policy_id": "POL-SYN-AUTO-002",
+    "incident_date": "2026-11-20",
+    "incident_type": "collision",
+    "description": "Front impact at low speed.",
+    "estimated_amount_eur": 4200.0
+  },
+  "evidence_store": {
+    "claim_id": "CLM-SYN-002",
+    "domain": "auto",
+    "evidences": [
+      {
+        "evidence_id": "ev-form-incident-date",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/date",
+        "claim": "La date du sinistre déclaré est le 2026-11-20.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_date": "2026-11-20"
+        }
+      },
+      {
+        "evidence_id": "ev-form-description",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/description",
+        "claim": "La description déclarée est : Front impact at low speed.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_description": "Front impact at low speed."
+        }
+      },
+      {
+        "evidence_id": "ev-form-estimated-amount",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/estimated_amount_eur",
+        "claim": "Le montant estimé déclaré est de 4200 EUR.",
+        "confidence": 1.0,
+        "attributes": {
+          "amount_eur": 4200.0
+        }
+      },
+      {
+        "evidence_id": "ev-form-incident-type",
+        "source_type": "form",
+        "source_ref": "claims.json#/incident/type",
+        "claim": "Le type déclaré du sinistre est collision.",
+        "confidence": 1.0,
+        "attributes": {
+          "incident_type": "collision"
+        }
+      },
+      {
+        "evidence_id": "ev-policy-coverage",
+        "source_type": "contract",
+        "source_ref": "policy:POL-SYN-AUTO-002#coverage",
+        "claim": "La police POL-SYN-AUTO-002 contient les garanties : collision_damage, theft, glass.",
+        "confidence": 1.0,
+        "attributes": {
+          "policy_id": "POL-SYN-AUTO-002",
+          "coverage": [
+            "collision_damage",
+            "theft",
+            "glass"
+          ],
+          "deductible_eur": 500.0,
+          "effective_from": "2026-01-01",
+          "effective_to": "2026-12-31"
+        }
+      },
+      {
+        "evidence_id": "ev-contract-c-01",
+        "source_type": "contract",
+        "source_ref": "auto-policy-synthetic.md#C-01",
+        "claim": "Collision damage is covered when the incident occurs between the policy effective dates and the reported damage is consistent with the declared event.",
+        "confidence": 1.0,
+        "attributes": {
+          "clause_id": "C-01",
+          "title": "Collision damage"
+        }
+      },
+      {
+        "evidence_id": "ev-contract-c-03",
+        "source_type": "contract",
+        "source_ref": "auto-policy-synthetic.md#C-03",
+        "claim": "The claimant must provide a description of the incident and reasonable evidence of the damage. Missing evidence does not prove fraud; it requires human review.",
+        "confidence": 1.0,
+        "attributes": {
+          "clause_id": "C-03",
+          "title": "Evidence requirement"
+        }
+      }
+    ],
+    "fraud": {
+      "score": 0.32,
+      "signals": [
+        "missing_document"
+      ]
+    },
+    "consistency": {
+      "status": "ambiguous",
+      "issues": [
+        "Le devis ou document justificatif est manquant."
+      ]
+    }
+  },
+  "retrieval": {
+    "clauses": [
+      {
+        "clause_id": "C-01",
+        "title": "Collision damage",
+        "text": "Collision damage is covered when the incident occurs between the policy effective dates and the reported damage is consistent with the declared event.",
+        "source_ref": "auto-policy-synthetic.md#C-01"
+      },
+      {
+        "clause_id": "C-03",
+        "title": "Evidence requirement",
+        "text": "The claimant must provide a description of the incident and reasonable evidence of the damage. Missing evidence does not prove fraud; it requires human review.",
+        "source_ref": "auto-policy-synthetic.md#C-03"
+      }
+    ]
+  },
+  "decision": {
+    "claim_id": "CLM-SYN-002",
+    "decision": "undetermined",
+    "route": "human_review",
+    "fraud_score": 0.32,
+    "fraud_signals": [
+      "missing_document"
+    ],
+    "eligible_amount_eur": null,
+    "evidence_ids": [
+      "ev-form-estimated-amount",
+      "ev-form-incident-date",
+      "ev-form-incident-type"
+    ],
+    "contract_clauses": [
+      "C-03"
+    ],
+    "citations": [
+      "ev-form-estimated-amount",
+      "ev-form-incident-date",
+      "ev-form-incident-type",
+      "C-03"
+    ],
+    "confidence": 0.62,
+    "needs_human_review": true,
+    "explanation": "Une pièce justificative importante manque ; le dossier doit être revu par un humain."
+  },
+  "image_analysis": {
+    "status": "unsupported_image_format",
+    "errors": [
+      "SVG demo illustrations are not analyzed by the photo model: ../sample-claim/damage-front-bumper.svg"
+    ]
+  },
+  "human_review_case": {
+    "claim_id": "CLM-SYN-002",
+    "reason": "repair_document_missing",
+    "route": "human_review",
+    "priority": "medium",
+    "status": "open",
+    "requested_actions": [
+      "request_document"
+    ]
+  }
+}

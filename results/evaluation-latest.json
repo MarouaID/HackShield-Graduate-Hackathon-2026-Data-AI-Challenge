@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-11T18:41:55.387804+00:00",
+  "generated_at_utc": "2026-12-11T18:58:01.352535+00:00",
   "scope": "four synthetic reference cases; functional demonstration only",
   "cases": [
     {
@@ -95,34 +95,34 @@
     "by_case": {
       "CLM-SYN-001": {
         "n": 20,
-        "mean_ms": 4.367,
-        "p95_ms_nearest_rank": 5.919,
-        "max_ms": 6.149
+        "mean_ms": 2.184,
+        "p95_ms_nearest_rank": 2.55,
+        "max_ms": 3.422
       },
       "CLM-SYN-002": {
         "n": 20,
-        "mean_ms": 3.644,
-        "p95_ms_nearest_rank": 5.0,
-        "max_ms": 5.981
+        "mean_ms": 1.826,
+        "p95_ms_nearest_rank": 2.721,
+        "max_ms": 2.776
       },
       "CLM-SYN-003": {
         "n": 20,
-        "mean_ms": 4.237,
-        "p95_ms_nearest_rank": 5.582,
-        "max_ms": 5.643
+        "mean_ms": 2.202,
+        "p95_ms_nearest_rank": 2.769,
+        "max_ms": 3.158
       },
       "CLM-SYN-004": {
         "n": 20,
-        "mean_ms": 3.824,
-        "p95_ms_nearest_rank": 5.081,
-        "max_ms": 5.185
+        "mean_ms": 2.096,
+        "p95_ms_nearest_rank": 2.712,
+        "max_ms": 2.767
       }
     },
     "overall": {
       "n": 80,
-      "mean_ms": 4.018,
-      "p95_ms_nearest_rank": 5.582,
-      "max_ms": 6.149
+      "mean_ms": 2.077,
+      "p95_ms_nearest_rank": 2.767,
+      "max_ms": 3.422
     }
   },
   "perturbation": {
