@@ -1,0 +1,155 @@
+{
+  "generated_at_utc": "2026-12-11T18:41:55.387804+00:00",
+  "scope": "four synthetic reference cases; functional demonstration only",
+  "cases": [
+    {
+      "claim_id": "CLM-SYN-001",
+      "decision": "covered",
+      "route": "automatic",
+      "fraud_score": 0.12,
+      "fraud_signals": [],
+      "eligible_amount_eur": 1550.0,
+      "expected_match": true,
+      "citations": {
+        "valid": true,
+        "missing_evidence_ids": [],
+        "missing_clause_ids": [],
+        "evidence_citation_count": 4,
+        "clause_citation_count": 2
+      }
+    },
+    {
+      "claim_id": "CLM-SYN-002",
+      "decision": "undetermined",
+      "route": "human_review",
+      "fraud_score": 0.32,
+      "fraud_signals": [
+        "missing_document"
+      ],
+      "eligible_amount_eur": null,
+      "expected_match": true,
+      "citations": {
+        "valid": true,
+        "missing_evidence_ids": [],
+        "missing_clause_ids": [],
+        "evidence_citation_count": 3,
+        "clause_citation_count": 1
+      }
+    },
+    {
+      "claim_id": "CLM-SYN-003",
+      "decision": "undetermined",
+      "route": "fraud_review",
+      "fraud_score": 0.82,
+      "fraud_signals": [
+        "date_inconsistency",
+        "amount_inconsistency"
+      ],
+      "eligible_amount_eur": null,
+      "expected_match": true,
+      "citations": {
+        "valid": true,
+        "missing_evidence_ids": [],
+        "missing_clause_ids": [],
+        "evidence_citation_count": 5,
+        "clause_citation_count": 2
+      }
+    },
+    {
+      "claim_id": "CLM-SYN-004",
+      "decision": "not_covered",
+      "route": "automatic",
+      "fraud_score": 0.12,
+      "fraud_signals": [],
+      "eligible_amount_eur": 0.0,
+      "expected_match": true,
+      "citations": {
+        "valid": true,
+        "missing_evidence_ids": [],
+        "missing_clause_ids": [],
+        "evidence_citation_count": 1,
+        "clause_citation_count": 1
+      }
+    }
+  ],
+  "summary": {
+    "decision_and_route_matches": 4,
+    "case_count": 4,
+    "decision_route_accuracy": 1.0,
+    "valid_citation_decisions": 4,
+    "citation_decision_count": 4,
+    "citation_validity_rate": 1.0,
+    "human_or_fraud_review_rate": 0.5
+  },
+  "fraud_metrics": {
+    "status": "not_computed",
+    "reason": "The reference pack does not provide sufficient independent fraud labels for precision, recall, F1, or a confusion matrix."
+  },
+  "citation_support_review": {
+    "status": "manual_review_required",
+    "reason": "Identifier existence is checked automatically; semantic support of each claim by its cited text needs reviewer inspection."
+  },
+  "latency": {
+    "measurement": "in_process_pipeline_only; excludes server/network and startup",
+    "repetitions_per_case": 20,
+    "by_case": {
+      "CLM-SYN-001": {
+        "n": 20,
+        "mean_ms": 4.367,
+        "p95_ms_nearest_rank": 5.919,
+        "max_ms": 6.149
+      },
+      "CLM-SYN-002": {
+        "n": 20,
+        "mean_ms": 3.644,
+        "p95_ms_nearest_rank": 5.0,
+        "max_ms": 5.981
+      },
+      "CLM-SYN-003": {
+        "n": 20,
+        "mean_ms": 4.237,
+        "p95_ms_nearest_rank": 5.582,
+        "max_ms": 5.643
+      },
+      "CLM-SYN-004": {
+        "n": 20,
+        "mean_ms": 3.824,
+        "p95_ms_nearest_rank": 5.081,
+        "max_ms": 5.185
+      }
+    },
+    "overall": {
+      "n": 80,
+      "mean_ms": 4.018,
+      "p95_ms_nearest_rank": 5.582,
+      "max_ms": 6.149
+    }
+  },
+  "perturbation": {
+    "perturbation": "removed_repair_estimate_attachment",
+    "claim_id": "CLM-SYN-001",
+    "decision": "undetermined",
+    "route": "human_review",
+    "fraud_signals": [
+      "missing_document"
+    ],
+    "human_review_case": {
+      "claim_id": "CLM-SYN-001",
+      "reason": "repair_document_missing",
+      "route": "human_review",
+      "priority": "medium",
+      "status": "open",
+      "requested_actions": [
+        "request_document"
+      ]
+    },
+    "extraction_errors": [],
+    "handled_safely": true
+  },
+  "estimated_external_cost_per_case": 0,
+  "limitations": [
+    "Four synthetic cases are too small for generalization or meaningful fraud-classification metrics.",
+    "Extraction field precision/recall is not measured because the pack does not define a separate field-level gold-label protocol.",
+    "Image-model metrics are not measured because VehiDE and a trained checkpoint are optional and not present in the repository."
+  ]
+}
