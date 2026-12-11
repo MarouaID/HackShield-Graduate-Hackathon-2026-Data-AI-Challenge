@@ -47,7 +47,12 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("C-01", payload["contract_clause_ids"])
         self.assertIn("C-05", payload["contract_clause_ids"])
 
-    def _submit_synthetic_claim(self, include_image: bool = False) -> dict:
+    def _submit_synthetic_claim(
+        self,
+        include_image: bool = False,
+        incident_type: str = "collision",
+        incident_date: str = "2026-11-17",
+    ) -> dict:
         text = "Repair total: 1450 EUR\nRepair zone: left front door\n"
         files = [{
             "filename": "estimate.txt",
@@ -59,8 +64,8 @@ class DashboardTests(unittest.TestCase):
                 "content_base64": base64.b64encode(b"synthetic image placeholder").decode(),
             })
         payload = {
-            "incident_date": "2026-11-17",
-            "incident_type": "collision",
+            "incident_date": incident_date,
+            "incident_type": incident_type,
             "policy_id": "POL-SYN-AUTO-001",
             "estimated_amount_eur": "1450",
             "description": "Synthetic side impact for the demo.",
@@ -98,6 +103,14 @@ class DashboardTests(unittest.TestCase):
         claim = self._submit_synthetic_claim(include_image=True)
         self.assertEqual(claim["status"], "needs_human_review")
         self.assertTrue(any("checkpoint" in reason.lower() or "model" in reason.lower() for reason in claim["human_review_reasons"]))
+
+    def test_unsupported_incident_type_is_safe_human_review_in_portal(self) -> None:
+        claim = self._submit_synthetic_claim(incident_type="bris_de_glace")
+        self.assertEqual(claim["status"], "needs_human_review")
+        self.assertEqual(claim["decision"]["decision"], "undetermined")
+        self.assertEqual(claim["decision"]["route"], "human_review")
+        self.assertIn("C-03", claim["decision"]["contract_clauses"])
+        self.assertFalse(any("citation_invalid" in reason for reason in claim["human_review_reasons"]))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ Ce depot est le kit de depart des equipes. Il contient le sujet, le perimetre re
 6. Completer [SUBMISSION.md](SUBMISSION.md) avant la soutenance.
 7. Pour le workflow des branches et les acces directs, suivre [COLLABORATION.md](COLLABORATION.md).
 8. Pour les resultats et metriques a fournir, suivre [RESULTS_EXPECTATIONS.md](RESULTS_EXPECTATIONS.md).
+9. Pour le rapport mesure et le deroule de soutenance, lire [RESULTS_REPORT.md](RESULTS_REPORT.md) et [PRESENTATION.md](PRESENTATION.md).
 
 Les contrats applicatifs sont dans `contracts/claim-case.schema.json`, `contracts/evidence-store.schema.json`, `contracts/decision.schema.json` et `contracts/human-review.schema.json`.
 

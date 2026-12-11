@@ -49,12 +49,18 @@ def _collect_clauses(
     if store.consistency.status == "inconsistent":
         queries.append("material contradictions date amount fraud review")
     elif (
-        "missing_document" in store.fraud.signals
+        store.consistency.status == "ambiguous"
+        or incident_type not in {"collision", "mechanical_failure"}
+        or "missing_document" in store.fraud.signals
         or not _attribute(store, "amount_eur", "pdf")
         or not _attribute(store, "deductible_eur", "contract")
         or not _attribute(store, "effective_from", "contract")
         or not _attribute(store, "effective_to", "contract")
     ):
+        # Unsupported or ambiguous types fall back to human review in
+        # _make_decision and therefore must retrieve the evidence requirement
+        # clause before citation validation. This prevents the portal from
+        # producing citation_invalid for a safe abstention.
         queries.append("missing evidence document human review")
     elif "collision_damage" in (_attribute(store, "coverage", "contract") or []):
         queries.append("collision deductible franchise")

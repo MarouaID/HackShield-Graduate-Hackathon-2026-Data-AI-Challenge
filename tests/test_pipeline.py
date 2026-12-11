@@ -69,6 +69,28 @@ class PipelineTests(unittest.TestCase):
                 }
                 self.assertTrue(set(output["evidence_ids"]).issubset(evidence_ids))
 
+    def test_unsupported_incident_type_retrieves_human_review_clause(self) -> None:
+        claims = json.loads(CLAIMS.read_text(encoding="utf-8"))
+        claim = next(row for row in claims if row["claim_id"] == "CLM-SYN-001")
+        claim = dict(claim)
+        claim["claim_id"] = "CLM-REG-GLASS"
+        claim["incident"] = dict(claim["incident"])
+        claim["incident"]["type"] = "bris_de_glace"
+
+        with tempfile.TemporaryDirectory(dir=DATA / "synthetic-dataset") as directory:
+            claim_path = Path(directory) / "claim.json"
+            claim_path.write_text(json.dumps(claim), encoding="utf-8")
+            result = run_claim(claim_path, POLICIES, CONTRACT)
+
+        self.assertEqual(result["decision"]["decision"], "undetermined")
+        self.assertEqual(result["decision"]["route"], "human_review")
+        self.assertIn("C-03", result["decision"]["contract_clauses"])
+        retrieved_ids = {
+            item["clause_id"] for item in result["retrieval"]["clauses"]
+        }
+        self.assertIn("C-03", retrieved_ids)
+        self.assertNotIn("citation_invalid", " ".join(result.get("extraction_errors", [])))
+
     def test_sample_claim_without_policy_period_stays_undetermined(self) -> None:
         result = run_claim(
             DATA / "sample-claim" / "claim.json",

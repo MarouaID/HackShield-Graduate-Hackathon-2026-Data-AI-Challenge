@@ -2,16 +2,22 @@
 
 ## A remettre
 
-- [ ] depot lisible avec instructions d'installation ;
-- [ ] prototype executable sur au moins un dossier complet ;
-- [ ] schema ou contrat de l'EvidenceStore ;
-- [ ] au moins une decision avec citations verifiables ;
-- [ ] score de fraude et explication des signaux ;
-- [ ] cas d'erreur ou de revue humaine ;
-- [ ] evaluation avec protocole et chiffres ;
-- [ ] limites, cout, latence et risques ;
-- [ ] presentation de 5 a 8 minutes ;
-- [ ] aucune donnee personnelle ni secret dans le depot.
+- [x] depot lisible avec instructions d'installation ;
+- [x] prototype executable sur au moins un dossier complet ;
+- [x] schema ou contrat de l'EvidenceStore ;
+- [x] au moins une decision avec citations verifiables ;
+- [x] score de fraude et explication des signaux ;
+- [x] cas d'erreur ou de revue humaine ;
+- [x] evaluation avec protocole et chiffres ;
+- [x] limites, cout, latence et risques ;
+- [x] presentation de 5 a 8 minutes preparee dans `PRESENTATION.md` ;
+- [x] aucune donnee personnelle ni secret dans le depot.
+
+## Documents de rendu
+
+- `RESULTS_REPORT.md` : protocole, décisions, tests, latence, coût et limites ;
+- `PRESENTATION.md` : déroulé de démonstration de 5 à 8 minutes ;
+- `TEAMMATE_HANDOFF.md` : résumé technique pour la passation d'équipe.
 
 ## Format de demonstration
 
