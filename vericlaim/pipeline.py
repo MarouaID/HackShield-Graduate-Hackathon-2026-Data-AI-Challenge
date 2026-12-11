@@ -6,7 +6,7 @@ from typing import Any
 from .analysis import audit_consistency, build_evidence_store, score_fraud
 from .extractors import extract_document, extract_form, extract_policy
 from .loader import load_claim
-from .models import ClaimCase, ContractClause, Decision, Evidence
+from .models import ClaimCase, ContractClause, Decision, Evidence, HumanReviewCase
 from .person_b.adapter import normalize_evidences
 from .rag import load_contract, retrieve_clauses
 
@@ -122,6 +122,31 @@ def _make_decision(
     return result
 
 
+def _build_human_review_case(
+    claim: ClaimCase,
+    decision: Decision,
+) -> HumanReviewCase | None:
+    if decision.route == "human_review":
+        return HumanReviewCase(
+            claim_id=claim.claim_id,
+            reason="repair_document_missing",
+            route="human_review",
+            priority="medium",
+            status="open",
+            requested_actions=("request_document",),
+        )
+    if decision.route == "fraud_review":
+        return HumanReviewCase(
+            claim_id=claim.claim_id,
+            reason="material_inconsistency",
+            route="fraud_review",
+            priority="high",
+            status="open",
+            requested_actions=("review_contradictions", "request_clarification"),
+        )
+    return None
+
+
 def run_claim(
     claim_path: str | Path,
     policies_path: str | Path | None,
@@ -145,6 +170,7 @@ def run_claim(
     store = build_evidence_store(claim, evidences, fraud, consistency)
     selected_clauses = _collect_clauses(claim, consistency, clauses)
     decision = _make_decision(claim, evidences, store, selected_clauses)
+    review_case = _build_human_review_case(claim, decision)
     output = {
         "claim": claim.to_dict(),
         "evidence_store": store.to_dict(),
@@ -153,6 +179,8 @@ def run_claim(
         },
         "decision": decision.to_dict(),
     }
+    if review_case:
+        output["human_review_case"] = review_case.to_dict()
     if extraction_errors:
         output["extraction_errors"] = extraction_errors
     return output

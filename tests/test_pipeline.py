@@ -42,11 +42,20 @@ class PipelineTests(unittest.TestCase):
                 if claim_id == "CLM-SYN-003":
                     self.assertIn("date_inconsistency", output["fraud_signals"])
                     self.assertIn("amount_inconsistency", output["fraud_signals"])
+                    self.assertEqual(result["human_review_case"]["route"], "fraud_review")
+                    self.assertEqual(result["human_review_case"]["priority"], "high")
                 if claim_id == "CLM-SYN-004":
                     retrieved_ids = {
                         item["clause_id"] for item in result["retrieval"]["clauses"]
                     }
                     self.assertNotIn("C-01", retrieved_ids)
+                if claim_id == "CLM-SYN-002":
+                    self.assertEqual(result["human_review_case"]["route"], "human_review")
+                    self.assertEqual(result["human_review_case"]["reason"], "repair_document_missing")
+                    self.assertEqual(
+                        result["human_review_case"]["requested_actions"],
+                        ["request_document"],
+                    )
                 evidence_ids = {
                     item["evidence_id"] for item in result["evidence_store"]["evidences"]
                 }

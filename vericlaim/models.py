@@ -154,6 +154,46 @@ class FraudAssessment:
         return {"score": self.score, "signals": list(self.signals)}
 
 
+REVIEW_ROUTES = {"human_review", "fraud_review"}
+REVIEW_PRIORITIES = {"low", "medium", "high"}
+REVIEW_STATUSES = {"open", "in_progress", "resolved"}
+
+
+@dataclass(frozen=True)
+class HumanReviewCase:
+    claim_id: str
+    reason: str
+    route: str
+    priority: str
+    status: str
+    requested_actions: tuple[str, ...]
+
+    def validate(self) -> None:
+        if not self.claim_id:
+            raise ValueError("human review claim_id is required")
+        if self.route not in REVIEW_ROUTES:
+            raise ValueError(f"invalid review route: {self.route}")
+        if self.priority not in REVIEW_PRIORITIES:
+            raise ValueError(f"invalid review priority: {self.priority}")
+        if self.status not in REVIEW_STATUSES:
+            raise ValueError(f"invalid review status: {self.status}")
+        if not self.reason:
+            raise ValueError("human review reason is required")
+        if not self.requested_actions:
+            raise ValueError("human review requested_actions cannot be empty")
+
+    def to_dict(self) -> dict[str, Any]:
+        self.validate()
+        return {
+            "claim_id": self.claim_id,
+            "reason": self.reason,
+            "route": self.route,
+            "priority": self.priority,
+            "status": self.status,
+            "requested_actions": list(self.requested_actions),
+        }
+
+
 @dataclass(frozen=True)
 class EvidenceStore:
     claim_id: str

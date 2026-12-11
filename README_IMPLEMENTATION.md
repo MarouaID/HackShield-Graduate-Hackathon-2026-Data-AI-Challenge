@@ -57,3 +57,12 @@ Avant l'analyse de Person B, `vericlaim.person_b.adapter` normalise ces attribut
 - `zone` pour la zone réparée.
 
 Le champ d'entrée `estimated_amount_eur` reste inchangé dans `ClaimCase`. La normalisation concerne uniquement les attributs des objets `Evidence` qui entrent dans l'EvidenceStore.
+
+## Revue humaine
+
+Les dossiers qui ne doivent pas être décidés automatiquement retournent aussi un `HumanReviewCase` :
+
+- `CLM-SYN-002` crée une revue `human_review` avec l'action `request_document` ;
+- `CLM-SYN-003` crée une revue `fraud_review` avec les actions `review_contradictions` et `request_clarification`.
+
+Le cas commence avec l'état `open`. Une interface future pourra le faire évoluer vers `in_progress` puis `resolved`.
