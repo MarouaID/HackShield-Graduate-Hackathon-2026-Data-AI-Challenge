@@ -19,15 +19,13 @@ Le code utilise uniquement la bibliothèque standard Python pour rester exécuta
 python3 -m unittest discover -s tests -v
 ```
 
-## Lancer un dossier de démonstration
+## Lancer le pipeline complet
 
 ```bash
-python3 -m vericlaim.cli \
-  --claim data/sample-claim/claim.json \
-  --contract data/synthetic-dataset/contracts/auto-policy-synthetic.md
+python3 -m vericlaim CLM-SYN-001
 ```
 
-## Lancer un cas synthétique
+La commande complète utilise les chemins synthétiques par défaut. Pour choisir explicitement les fichiers :
 
 ```bash
 python3 -m vericlaim.cli \
@@ -35,6 +33,12 @@ python3 -m vericlaim.cli \
   --claim-id CLM-SYN-001 \
   --policies data/synthetic-dataset/policies.json \
   --contract data/synthetic-dataset/contracts/auto-policy-synthetic.md
+```
+
+Pour exécuter seulement la validation et l'extraction de Person A :
+
+```bash
+python3 -m vericlaim CLM-SYN-001 --intake-only
 ```
 
 Le pipeline ne transmet jamais les pièces brutes à l'arbitre : la décision est construite à partir de l'EvidenceStore et des clauses récupérées.
