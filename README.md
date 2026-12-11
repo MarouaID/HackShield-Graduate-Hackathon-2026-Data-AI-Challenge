@@ -106,6 +106,10 @@ Le rapport détaillé se trouve dans
 - l'explication des scores de confiance affichés ;
 - les limites, la latence et les conditions de reproductibilité.
 
+Le rapport de soumission est disponible en PDF dans
+[`report/Rapport_NeuraX_VeriClaim.pdf`](report/Rapport_NeuraX_VeriClaim.pdf),
+avec sa source LaTeX dans [`report/main.tex`](report/main.tex).
+
 Un exemple de décision est disponible dans
 [`results/example-decision.json`](results/example-decision.json).
 
