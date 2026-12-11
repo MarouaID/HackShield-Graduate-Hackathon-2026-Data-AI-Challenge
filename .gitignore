@@ -9,8 +9,11 @@ node_modules/
 data/raw/
 data/local-demo/
 .local-demo/
+<<<<<<< HEAD
 output/
-data/vehide/processed/
+data/vehide/**
+!data/vehide/
+!data/vehide/README.md
 *.pt
 runs/
 *.log
