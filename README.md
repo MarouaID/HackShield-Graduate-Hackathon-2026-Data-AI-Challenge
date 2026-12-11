@@ -51,6 +51,41 @@ python3 -m vericlaim CLM-SYN-001
 Les quatre cas synthétiques sont disponibles avec les identifiants
 `CLM-SYN-001` à `CLM-SYN-004`.
 
+### Guide de lancement (Windows PowerShell)
+
+Ouvrez le dépôt dans VS Code, puis ouvrez un terminal PowerShell à sa racine.
+Créez l'environnement local et installez les dépendances :
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Pour exécuter les tests, calculer les résultats des quatre cas, puis lancer un
+cas seul :
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe scripts/evaluate.py
+.\.venv\Scripts\python.exe -m vericlaim CLM-SYN-001
+```
+
+Pour démarrer l'application Web, laissez le terminal serveur ouvert :
+
+```powershell
+.\.venv\Scripts\python.exe -m vericlaim.web
+```
+
+Ouvrez ensuite `http://127.0.0.1:8000` dans le navigateur. Connectez-vous
+avec le compte client `client@neurax.demo` / `client-demo` ou le compte
+gestionnaire `admin@neurax.demo` / `admin-demo`. Dans l'espace client, créez un
+dossier et téléversez les pièces synthétiques de `demo/`. Le gestionnaire peut
+ensuite examiner les preuves, la recommandation et les citations dans sa file.
+Arrêtez le serveur avec `Ctrl+C`.
+
+Les commandes ci-dessus n'ont besoin que de Python et des dépendances du projet.
+Ollama est facultatif et sert uniquement à générer une explication RAG locale.
+
 Pour lancer le portail :
 
 ```bash
