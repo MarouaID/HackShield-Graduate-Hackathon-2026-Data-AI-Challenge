@@ -38,3 +38,18 @@ python3 -m vericlaim.cli \
 ```
 
 Le pipeline ne transmet jamais les pièces brutes à l'arbitre : la décision est construite à partir de l'EvidenceStore et des clauses récupérées.
+
+## Frontière entre Person A et Person B
+
+Les extracteurs de Person A peuvent utiliser des noms spécifiques à leur source :
+
+- `estimated_amount_eur` pour le formulaire ;
+- `repair_estimate_amount_eur` pour le devis ;
+- `repair_zone` pour la zone du devis.
+
+Avant l'analyse de Person B, `vericlaim.person_b.adapter` normalise ces attributs vers le contrat commun :
+
+- `amount_eur` pour tout montant exploitable ;
+- `zone` pour la zone réparée.
+
+Le champ d'entrée `estimated_amount_eur` reste inchangé dans `ClaimCase`. La normalisation concerne uniquement les attributs des objets `Evidence` qui entrent dans l'EvidenceStore.

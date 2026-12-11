@@ -7,6 +7,7 @@ from .analysis import audit_consistency, build_evidence_store, score_fraud
 from .extractors import extract_document, extract_form, extract_policy
 from .loader import load_claim
 from .models import ClaimCase, ContractClause, Decision, Evidence
+from .person_b.adapter import normalize_evidences
 from .rag import load_contract, retrieve_clauses
 
 
@@ -129,13 +130,13 @@ def run_claim(
 ) -> dict[str, Any]:
     claim = load_claim(claim_path, policies_path, claim_id=claim_id)
     clauses = load_contract(contract_path)
-    evidences = extract_form(claim) + extract_policy(claim)
+    evidences = normalize_evidences(extract_form(claim) + extract_policy(claim))
     extraction_errors: list[str] = []
     for attachment in claim.attachments:
         if attachment.type != "pdf":
             continue
         extraction = extract_document(attachment, claim)
-        evidences.extend(extraction.evidences)
+        evidences.extend(normalize_evidences(extraction.evidences))
         if extraction.error:
             extraction_errors.append(extraction.error)
 
