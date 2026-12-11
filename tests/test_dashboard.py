@@ -66,6 +66,7 @@ class DashboardTests(unittest.TestCase):
             "policy_id": "POL-SYN-AUTO-001",
             "estimated_amount_eur": "1450",
             "description": "Synthetic side impact for the demo.",
+            "phone_number": "0000000000",
             "files": files,
         }
         harness = _SubmissionHarness(payload)
@@ -105,6 +106,7 @@ class DashboardTests(unittest.TestCase):
             "policy_id": "POL-SYN-AUTO-001",
             "estimated_amount_eur": "1450",
             "description": "Synthetic side impact for the demo.",
+            "phone_number": "0000000000",
             "files": [{
                 "filename": "damage.jpg",
                 "content_base64": base64.b64encode(b"synthetic image placeholder").decode(),

@@ -10,13 +10,10 @@ import json
 import os
 import re
 import secrets
-import smtplib
-import ssl
 import threading
 import time
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
-from email.message import EmailMessage
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -71,13 +68,7 @@ def _load_local_env() -> None:
 
 _load_local_env()
 
-SMTP_HOST = os.environ.get("VERICLAIM_SMTP_HOST", "")
-SMTP_PORT = int(os.environ.get("VERICLAIM_SMTP_PORT", "587"))
-SMTP_USERNAME = os.environ.get("VERICLAIM_SMTP_USERNAME", "")
-SMTP_PASSWORD = os.environ.get("VERICLAIM_SMTP_PASSWORD", "")
-SMTP_FROM = os.environ.get("VERICLAIM_SMTP_FROM", "")
-ADMIN_NOTIFICATION_EMAIL = os.environ.get("VERICLAIM_ADMIN_NOTIFICATION_EMAIL", "")
-SUPPORT_PHONE = os.environ.get("VERICLAIM_SUPPORT_PHONE", "à configurer par l’équipe")
+SUPPORT_PHONE = os.environ.get("VERICLAIM_SUPPORT_PHONE") or "à configurer par l’équipe"
 REVIEW_TIME_ESTIMATE = os.environ.get(
     "VERICLAIM_REVIEW_TIME_ESTIMATE", "1–3 jours ouvrés (estimation de démonstration)"
 )
@@ -141,33 +132,6 @@ def _save_complaints(rows: list[dict]) -> None:
     temporary = COMPLAINTS_PATH.with_suffix(".tmp")
     temporary.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(COMPLAINTS_PATH)
-
-
-def _send_email(recipient: str, subject: str, body: str) -> str:
-    """Send a short notification only when SMTP is configured; never block the workflow."""
-    if not recipient or not SMTP_HOST or not SMTP_FROM:
-        return "not_configured"
-    message = EmailMessage()
-    message["From"] = SMTP_FROM
-    message["To"] = recipient
-    message["Subject"] = subject
-    message.set_content(body)
-    try:
-        context = ssl.create_default_context()
-        if SMTP_PORT == 465:
-            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=context, timeout=10) as server:
-                if SMTP_USERNAME:
-                    server.login(SMTP_USERNAME, SMTP_PASSWORD)
-                server.send_message(message)
-        else:
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
-                server.starttls(context=context)
-                if SMTP_USERNAME:
-                    server.login(SMTP_USERNAME, SMTP_PASSWORD)
-                server.send_message(message)
-        return "sent"
-    except (OSError, smtplib.SMTPException) as exc:
-        return f"failed: {type(exc).__name__}"
 
 
 def _session_payload(session: dict | None) -> dict:
@@ -355,7 +319,7 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
         }
         if not client_view:
             result.update({
-                "owner_email": item["owner_email"],
+                "owner_phone": item.get("owner_phone"),
                 "validation": item["validation"],
                 "evidence_store": item["evidence_store"],
                 "rag_analysis": item.get("rag_analysis"),
@@ -366,8 +330,6 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 "retrieval": item.get("retrieval"),
                 "human_review_case": item.get("human_review_case"),
                 "final_decision": item.get("final_decision"),
-                "client_confirmation_email_status": item.get("client_confirmation_email_status", "not_configured"),
-                "admin_notification_email_status": item.get("admin_notification_email_status", "not_configured"),
                 "review_required": True,
             })
         elif item.get("status") == "decision_sent" and item.get("final_decision"):
@@ -415,6 +377,11 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             payload = self._read_json()
         except ValueError as exc:
             self._json(400, {"error": str(exc)})
+            return
+        phone_number = str(payload.get("phone_number", "")).strip()
+        compact_phone = re.sub(r"[ ().-]", "", phone_number)
+        if not re.fullmatch(r"\+?\d{8,15}", compact_phone):
+            self._json(400, {"error": "Indique un numéro de téléphone valide pour la communication du résultat."})
             return
         files = payload.get("files", [])
         if not isinstance(files, list) or len(files) > MAX_FILES:
@@ -575,6 +542,7 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             record = {
                 "claim_id": claim_id,
                 "owner_email": session["email"],
+                "owner_phone": phone_number,
                 "policy_id": policy_id,
                 "incident_date": incident_date,
                 "incident_type": incident_type,
@@ -597,17 +565,6 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             }
             rows = _load_submissions()
             rows.insert(0, record)
-            _save_submissions(rows)
-            record["client_confirmation_email_status"] = _send_email(
-                session["email"],
-                f"VeriClaim — confirmation du dossier {claim_id}",
-                f"Votre dossier {claim_id} a bien été reçu. Son statut actuel est : {status}. Un gestionnaire doit vérifier les preuves et approuver tout résultat avant sa communication.",
-            )
-            record["admin_notification_email_status"] = _send_email(
-                ADMIN_NOTIFICATION_EMAIL,
-                f"VeriClaim — nouveau dossier {claim_id}",
-                f"Un nouveau dossier {claim_id} a été ajouté à la file de traitement. Statut : {status}.",
-            )
             _save_submissions(rows)
             self._json(201, self._public_submission(record, client_view=True))
         except (ValueError, OSError, StopIteration) as exc:
@@ -779,16 +736,6 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             }
             complaints = _load_complaints()
             complaints.insert(0, complaint)
-            complaint["client_confirmation_email_status"] = _send_email(
-                session["email"],
-                f"VeriClaim — réclamation {complaint['complaint_id']} reçue",
-                f"Votre réclamation {complaint['complaint_id']} a bien été enregistrée. Un gestionnaire doit la consulter.",
-            )
-            complaint["admin_notification_email_status"] = _send_email(
-                ADMIN_NOTIFICATION_EMAIL,
-                f"VeriClaim — nouvelle réclamation {complaint['complaint_id']}",
-                f"Une réclamation de {session['email']} a été enregistrée. Référence : {complaint['complaint_id']}.",
-            )
             _save_complaints(complaints)
             self._json(201, {"complaint": complaint, "support_phone": SUPPORT_PHONE})
             return
@@ -813,35 +760,21 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 if final.get("delivery_channel") != "call" or item.get("status") != "decision_call_pending":
                     self._json(400, {"error": "Aucune communication téléphonique n’attend d’être confirmée."})
                     return
-                final["notification_status"] = "call_recorded_by_human_agent"
+                final["call_status"] = "call_recorded_by_human_agent"
                 final["communicated_at"] = datetime.now(timezone.utc).isoformat()
                 item["status"] = "decision_sent"
                 item["status_message"] = "Un gestionnaire a enregistré la communication du résultat par téléphone."
-            elif action == "retry_email":
-                final = item.get("final_decision") or {}
-                if final.get("delivery_channel") != "email" or item.get("status") != "decision_email_pending":
-                    self._json(400, {"error": "Aucun email de résultat n’attend une nouvelle tentative."})
-                    return
-                mail_status = _send_email(
-                    item["owner_email"],
-                    f"VeriClaim — résultat du dossier {item['claim_id']}",
-                    f"Un gestionnaire a validé le résultat de votre dossier {item['claim_id']} : {final['decision']}. Cette application est une démonstration du hackathon, pas un service AXA réel.",
-                )
-                final["notification_status"] = mail_status
-                if mail_status == "sent":
-                    final["communicated_at"] = datetime.now(timezone.utc).isoformat()
-                    item["status"] = "decision_sent"
-                    item["status_message"] = "Le résultat a été envoyé par email après validation humaine."
-                else:
-                    item["status_message"] = "Nouvelle tentative impossible ; l’email reste en attente."
             elif action == "approve":
                 outcome = payload.get("outcome")
                 channel = payload.get("delivery_channel")
                 if outcome not in {"covered", "not_covered", "undetermined"}:
                     self._json(400, {"error": "Choisissez une issue valide pour la décision humaine."})
                     return
-                if channel not in {"email", "call"}:
-                    self._json(400, {"error": "Choisissez une communication par email ou par appel."})
+                if channel != "call":
+                    self._json(400, {"error": "Le résultat est communiqué uniquement par téléphone."})
+                    return
+                if not item.get("owner_phone"):
+                    self._json(400, {"error": "Ce dossier ne contient pas de numéro de téléphone pour contacter le client."})
                     return
                 final = {
                     "decision": outcome,
@@ -849,23 +782,9 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                     "approved_at": datetime.now(timezone.utc).isoformat(),
                     "delivery_channel": channel,
                 }
-                if channel == "email":
-                    mail_status = _send_email(
-                        item["owner_email"],
-                        f"VeriClaim — résultat du dossier {item['claim_id']}",
-                        f"Un gestionnaire a validé le résultat de votre dossier {item['claim_id']} : {outcome}. Cette application est une démonstration du hackathon, pas un service AXA réel.",
-                    )
-                    final["notification_status"] = mail_status
-                    if mail_status == "sent":
-                        item["status"] = "decision_sent"
-                        item["status_message"] = "Le résultat a été approuvé par un gestionnaire et envoyé par email."
-                    else:
-                        item["status"] = "decision_email_pending"
-                        item["status_message"] = "Le gestionnaire a approuvé le résultat, mais l’email reste à envoyer."
-                else:
-                    final["notification_status"] = "call_pending"
-                    item["status"] = "decision_call_pending"
-                    item["status_message"] = "Le résultat est approuvé et attend une communication téléphonique par le gestionnaire."
+                final["call_status"] = "call_pending"
+                item["status"] = "decision_call_pending"
+                item["status_message"] = "Le résultat est approuvé et attend une communication téléphonique par le gestionnaire."
                 item["final_decision"] = final
             else:
                 self._json(400, {"error": "Unsupported review action."})

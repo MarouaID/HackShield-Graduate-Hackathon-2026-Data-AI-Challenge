@@ -214,9 +214,9 @@ mais elle n'est pas encore calibrée statistiquement.
 - Les données de démonstration sont synthétiques et stockées localement.
 - Le temps Ollama est beaucoup plus élevé que le mode déterministe ; les deux
   modes doivent être mesurés séparément.
-- L'envoi SMTP peut être configuré localement, mais les envois réels doivent
-  être testés avec les identifiants de l'équipe. La persistance cloud et
-  l'authentification de production restent hors périmètre.
+- Aucun email de résultat n'est envoyé. Le gestionnaire communique le résultat
+  par téléphone et consigne l'appel ; la persistance cloud et l'authentification
+  de production restent hors périmètre.
 
 ## 10. Conclusion
 
