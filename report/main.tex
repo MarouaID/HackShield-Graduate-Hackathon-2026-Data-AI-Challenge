@@ -33,17 +33,26 @@
 \toprule
 \textbf{Équipe} & \textbf{Membre} & \textbf{Email de contact enregistré dans Git} \\
 \midrule
-NeuraX & Maroua & \href{mailto:marouaidomar1@gmail.com}{marouaidomar1@gmail.com} \\
+NeuraX & Maroua Idomar & \href{mailto:m.idomar3821@uca.ac.ma}{m.idomar3821@uca.ac.ma} \\
 NeuraX & Aghrib Azar & \href{mailto:aghribazar@gmail.com}{aghribazar@gmail.com} \\
 \bottomrule
 \end{tabular}
 \end{center}
-\noindent\textit{À vérifier avant soumission : les noms et adresses ci-dessus proviennent des auteurs Git du fork. Confirmer qu'ils correspondent aux membres et aux coordonnées déclarés à l'inscription.}
+\noindent\textit{Coordonnées de l'équipe NeuraX fournies pour le rapport de soumission.}
+\clearpage
+\thispagestyle{empty}
+\vspace*{\fill}
+\begin{center}
+\begin{minipage}{0.86\textwidth}
 \begin{abstract}
 VeriClaim est un prototype local qui transforme un formulaire de sinistre automobile et un devis PDF lisible en un dossier de preuves structuré, puis en une recommandation de couverture traçable. La chaîne valide les entrées, extrait les informations, recherche les clauses contractuelles pertinentes, calcule des signaux de risque explicables et oriente les cas incomplets ou contradictoires vers une revue humaine. Le modèle de langage local est facultatif et ne prend pas la décision finale. Sur les quatre scénarios synthétiques fournis, les décisions et routes correspondent aux attentes dans 4 cas sur 4. Ces résultats démontrent le fonctionnement sur le jeu de référence, mais ne mesurent pas la généralisation ni une performance statistique de détection de fraude.
 \end{abstract}
+\end{minipage}
+\end{center}
+\vspace*{\fill}
+\clearpage
 \tableofcontents
-\newpage
+\clearpage
 \section{Introduction et problématique}
 Le traitement d'un sinistre automobile implique de comparer des informations provenant de plusieurs pièces : déclaration, devis, contrat et, dans un système complet, photographies ou autres documents. Cette vérification manuelle peut être longue et les éléments qui justifient une décision doivent rester faciles à retrouver.
 Le projet VeriClaim vise à automatiser une partie du tri et de l'analyse sans masquer les sources utilisées. Le prototype doit produire des preuves structurées, retrouver les clauses applicables et reconnaître les situations où il ne dispose pas d'assez d'information. Il s'agit d'un outil de démonstration et d'aide à l'analyse : il ne représente pas un système opérationnel d'AXA et ne prend pas de décision d'assurance réelle.
