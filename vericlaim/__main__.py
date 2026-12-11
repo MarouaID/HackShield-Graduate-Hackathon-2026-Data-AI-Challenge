@@ -1,6 +1,6 @@
-"""Run the Person A loader while the full orchestrator is being built."""
+"""Run the complete VeriClaim pipeline."""
 
-from .person_a.loader import main
+from .cli import main
 
 
 if __name__ == "__main__":

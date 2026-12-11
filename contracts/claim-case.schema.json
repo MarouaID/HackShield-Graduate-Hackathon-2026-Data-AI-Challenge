@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VeriClaim normalized ClaimCase",
+  "type": "object",
+  "required": [
+    "claim_id", "domain", "policy_id", "incident_date", "incident_type",
+    "description", "estimated_amount_eur", "attachments", "policy"
+  ],
+  "properties": {
+    "claim_id": { "type": "string", "minLength": 1 },
+    "domain": { "const": "auto" },
+    "policy_id": { "type": ["string", "null"] },
+    "incident_date": { "type": "string", "format": "date" },
+    "incident_type": { "type": ["string", "null"] },
+    "description": { "type": "string" },
+    "estimated_amount_eur": { "type": "number", "minimum": 0 },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "path"],
+        "properties": {
+          "type": { "type": "string", "enum": ["image", "pdf", "audio"] },
+          "path": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "policy": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["policy_id", "product", "effective_from", "effective_to", "coverage", "deductible_eur"],
+          "properties": {
+            "policy_id": { "type": "string", "minLength": 1 },
+            "product": { "type": "string" },
+            "effective_from": { "type": "string" },
+            "effective_to": { "type": "string" },
+            "coverage": { "type": "array", "items": { "type": "string" } },
+            "deductible_eur": { "type": "number", "minimum": 0 }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}

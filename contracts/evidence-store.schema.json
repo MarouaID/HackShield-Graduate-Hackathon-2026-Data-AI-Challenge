@@ -10,7 +10,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["evidence_id", "source_type", "claim", "confidence"],
+        "required": ["evidence_id", "source_type", "source_ref", "claim", "confidence"],
         "properties": {
           "evidence_id": { "type": "string", "pattern": "^ev-[a-z0-9-]+$" },
           "source_type": { "type": "string", "enum": ["form", "image", "pdf", "audio", "contract"] },
@@ -24,16 +24,24 @@
               "incident_type": { "type": "string" },
               "incident_description": { "type": "string" },
               "amount_eur": { "type": "number" },
+              "estimate_date": { "type": "string", "format": "date" },
               "zone": { "type": "string" },
               "severity": { "type": "string" },
-              "coverage": { "type": "string" },
-              "repair_estimate_attached": { "type": "boolean" }
+              "coverage": { "type": "array", "items": { "type": "string" } },
+              "policy_id": { "type": "string" },
+              "deductible_eur": { "type": "number", "minimum": 0 },
+              "effective_from": { "type": "string", "format": "date" },
+              "effective_to": { "type": "string", "format": "date" },
+              "repair_estimate_attached": { "type": "boolean" },
+              "clause_id": { "type": "string", "pattern": "^C-[0-9]{2}$" },
+              "title": { "type": "string" }
             },
             "not": {
               "anyOf": [
                 { "required": ["estimated_amount_eur"] },
                 { "required": ["repair_estimate_amount_eur"] },
-                { "required": ["repair_zone"] }
+                { "required": ["repair_zone"] },
+                { "required": ["description"] }
               ]
             },
             "additionalProperties": true

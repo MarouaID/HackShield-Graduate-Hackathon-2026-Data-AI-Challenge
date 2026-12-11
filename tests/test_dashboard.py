@@ -83,11 +83,15 @@ class DashboardTests(unittest.TestCase):
 
     def test_clean_uploaded_form_and_estimate_are_sent_to_admin_as_part_a_evidence(self) -> None:
         claim = self._submit_synthetic_claim()
-        self.assertEqual(claim["status"], "ready_for_admin")
+        self.assertEqual(claim["status"], "awaiting_human_approval")
+        self.assertTrue(claim["review_required"])
         self.assertTrue(any(item["evidence_id"] == "ev-pdf-estimate-amount" for item in claim["evidence_store"]["evidences"]))
         attrs = [item["attributes"] for item in claim["evidence_store"]["evidences"]]
         self.assertTrue(any(item.get("amount_eur") == 1450.0 for item in attrs))
         self.assertTrue(any(item.get("zone") == "left front door" for item in attrs))
+        self.assertIn("fraud", claim["evidence_store"])
+        self.assertIn("consistency", claim["evidence_store"])
+        self.assertEqual(claim["decision"]["decision"], "covered")
         self.assertEqual(claim["attachments"][0]["filename"], "estimate.txt")
 
     def test_photo_without_local_model_is_flagged_for_human_review(self) -> None:

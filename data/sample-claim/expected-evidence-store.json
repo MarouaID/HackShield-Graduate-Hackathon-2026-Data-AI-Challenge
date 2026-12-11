@@ -48,7 +48,7 @@
       "source_ref": "policy-synthetic-001#dommages-collision",
       "claim": "La garantie dommages collision est active pour ce dossier.",
       "confidence": 0.95,
-      "attributes": { "coverage": "dommages collision" }
+      "attributes": { "coverage": ["collision_damage"] }
     }
   ],
   "fraud": {

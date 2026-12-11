@@ -14,29 +14,13 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from ..contracts import normalize_evidence_attributes
 from ..models import Evidence
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = REPOSITORY_ROOT / "data"
 CLAIMS_PATH = DATA_ROOT / "synthetic-dataset" / "claims.json"
-
-# Extractors may use precise local names internally. EvidenceStore uses the
-# shared project vocabulary shown in data/sample-claim/expected-evidence-store.json.
-EVIDENCE_ATTRIBUTE_ALIASES = {
-    "estimated_amount_eur": "amount_eur",
-    "repair_estimate_amount_eur": "amount_eur",
-    "repair_zone": "zone",
-}
-
-
-def normalize_evidence_attributes(attributes: dict[str, Any]) -> dict[str, Any]:
-    """Translate extractor-specific attribute names to the shared contract names."""
-    return {
-        EVIDENCE_ATTRIBUTE_ALIASES.get(name, name): value
-        for name, value in attributes.items()
-    }
-
 
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))

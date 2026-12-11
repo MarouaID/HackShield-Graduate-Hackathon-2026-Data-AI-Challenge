@@ -10,11 +10,13 @@ import json
 import os
 import re
 import secrets
+import smtplib
+import ssl
 import threading
 import time
-import uuid
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,7 +27,6 @@ from .person_a.extractors import (
     DATA_ROOT,
     extract_estimate_evidence,
     extract_form_evidence,
-    extract_image_evidence,
 )
 from .person_a.loader import (
     POLICIES_PATH,
@@ -33,6 +34,7 @@ from .person_a.loader import (
     read_json,
     validate_bundle,
 )
+from .pipeline import run_claim
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
@@ -41,6 +43,17 @@ CONTRACT_PATH = DATA_ROOT / "synthetic-dataset" / "contracts" / "auto-policy-syn
 LOCAL_STATE_DIR = Path(__file__).resolve().parents[1] / ".local-demo"
 UPLOADS_DIR = DATA_ROOT / "local-demo"
 SUBMISSIONS_PATH = LOCAL_STATE_DIR / "submissions.json"
+COMPLAINTS_PATH = LOCAL_STATE_DIR / "complaints.json"
+SMTP_HOST = os.environ.get("VERICLAIM_SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("VERICLAIM_SMTP_PORT", "587"))
+SMTP_USERNAME = os.environ.get("VERICLAIM_SMTP_USERNAME", "")
+SMTP_PASSWORD = os.environ.get("VERICLAIM_SMTP_PASSWORD", "")
+SMTP_FROM = os.environ.get("VERICLAIM_SMTP_FROM", "")
+ADMIN_NOTIFICATION_EMAIL = os.environ.get("VERICLAIM_ADMIN_NOTIFICATION_EMAIL", "")
+SUPPORT_PHONE = os.environ.get("VERICLAIM_SUPPORT_PHONE", "à configurer par l’équipe")
+REVIEW_TIME_ESTIMATE = os.environ.get(
+    "VERICLAIM_REVIEW_TIME_ESTIMATE", "1–3 jours ouvrés (estimation de démonstration)"
+)
 MAX_REQUEST_BYTES = 18 * 1024 * 1024
 MAX_FILE_BYTES = 4 * 1024 * 1024
 MAX_FILES = 8
@@ -84,6 +97,51 @@ def _save_submissions(rows: list[dict]) -> None:
     temporary = SUBMISSIONS_PATH.with_suffix(".tmp")
     temporary.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(SUBMISSIONS_PATH)
+
+
+def _load_complaints() -> list[dict]:
+    with SUBMISSIONS_LOCK:
+        if not COMPLAINTS_PATH.exists():
+            return []
+        try:
+            rows = json.loads(COMPLAINTS_PATH.read_text(encoding="utf-8"))
+            return rows if isinstance(rows, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+
+def _save_complaints(rows: list[dict]) -> None:
+    LOCAL_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = COMPLAINTS_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(COMPLAINTS_PATH)
+
+
+def _send_email(recipient: str, subject: str, body: str) -> str:
+    """Send a short notification only when SMTP is configured; never block the workflow."""
+    if not recipient or not SMTP_HOST or not SMTP_FROM:
+        return "not_configured"
+    message = EmailMessage()
+    message["From"] = SMTP_FROM
+    message["To"] = recipient
+    message["Subject"] = subject
+    message.set_content(body)
+    try:
+        context = ssl.create_default_context()
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=context, timeout=10) as server:
+                if SMTP_USERNAME:
+                    server.login(SMTP_USERNAME, SMTP_PASSWORD)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+                server.starttls(context=context)
+                if SMTP_USERNAME:
+                    server.login(SMTP_USERNAME, SMTP_PASSWORD)
+                server.send_message(message)
+        return "sent"
+    except (OSError, smtplib.SMTPException) as exc:
+        return f"failed: {type(exc).__name__}"
 
 
 def _session_payload(session: dict | None) -> dict:
@@ -277,8 +335,17 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 "evidence_store": item["evidence_store"],
                 "image_analysis": item["image_analysis"],
                 "human_review_reasons": item["human_review_reasons"],
-                "decision_status": "not_integrated",
+                "decision_status": "integrated",
+                "decision": item.get("decision"),
+                "retrieval": item.get("retrieval"),
+                "human_review_case": item.get("human_review_case"),
+                "final_decision": item.get("final_decision"),
+                "client_confirmation_email_status": item.get("client_confirmation_email_status", "not_configured"),
+                "admin_notification_email_status": item.get("admin_notification_email_status", "not_configured"),
+                "review_required": True,
             })
+        elif item.get("status") == "decision_sent" and item.get("final_decision"):
+            result["final_decision"] = item["final_decision"]
         return result
 
     def _handle_login(self) -> None:
@@ -387,17 +454,6 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             except (OSError, RuntimeError, ValueError) as exc:
                 extraction_errors.append(str(exc))
 
-            image_paths = [row for row in attachments if row["type"] == "image"]
-            image_model_setting = os.environ.get("VERICLAIM_IMAGE_MODEL")
-            image_model = Path(image_model_setting) if image_model_setting else None
-            try:
-                image_analysis = extract_image_evidence(claim_id, claim_json_path, image_model)
-                evidence.extend(image_analysis["evidences"])
-            except (OSError, RuntimeError, ValueError, KeyError) as exc:
-                image_analysis = {"status": "extraction_failed", "evidences": [], "errors": [str(exc)]}
-            if image_analysis.get("status") in {"model_unavailable", "extraction_failed", "unsupported_image_format"} and image_paths:
-                extraction_errors.extend(image_analysis.get("errors", []))
-
             estimate_present = any(
                 item.attributes.get("amount_eur") is not None
                 for item in evidence
@@ -416,12 +472,78 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             reasons = list(validation["errors"])
             reasons.extend(validation["warnings"])
             reasons.extend(extraction_errors)
-            status = "needs_human_review" if reasons else "ready_for_admin"
-            status_message = (
-                "Le dossier nécessite une vérification humaine avant la suite."
-                if reasons
-                else "Les informations extraites sont prêtes pour vérification par le gestionnaire."
-            )
+            analysis: dict | None = None
+            if not validation["errors"]:
+                try:
+                    analysis = run_claim(
+                        claim_json_path,
+                        POLICIES_PATH,
+                        CONTRACT_PATH,
+                        claim_id=claim_id,
+                    )
+                    image_analysis = analysis.get("image_analysis", {"status": "not_run", "errors": []})
+                    photos = [
+                        row for row in attachments
+                        if row["type"] == "image" and Path(row["filename"]).suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+                    ]
+                    if photos and image_analysis.get("status") in {"model_unavailable", "extraction_failed"}:
+                        image_errors = image_analysis.get("errors", [])
+                        extraction_errors.extend(image_errors)
+                        reasons.extend(image_errors)
+                except (OSError, RuntimeError, ValueError, KeyError) as exc:
+                    extraction_errors.append(f"Complete analysis failed: {exc}")
+                    reasons.append(f"Complete analysis failed: {exc}")
+
+            if analysis:
+                decision = analysis["decision"]
+                if reasons:
+                    status = "needs_human_review"
+                    decision_for_users = decision
+                elif decision["route"] == "fraud_review":
+                    status = "fraud_review"
+                    decision_for_users = decision
+                elif decision["route"] == "human_review":
+                    status = "needs_human_review"
+                    decision_for_users = decision
+                else:
+                    status = "awaiting_human_approval"
+                    decision_for_users = decision
+                evidence_store = analysis["evidence_store"]
+                reasons.extend(analysis.get("extraction_errors", []))
+                human_review_case = analysis.get("human_review_case")
+                if status == "awaiting_human_approval":
+                    human_review_case = {
+                        "claim_id": claim_id,
+                        "reason": "mandatory_human_approval",
+                        "route": "human_review",
+                        "priority": "low",
+                        "status": "open",
+                        "requested_actions": ["approve_or_adjust_recommendation"],
+                    }
+                retrieval = analysis["retrieval"]
+            else:
+                # Keep a schema-valid, inspectable intake state even when later analysis fails.
+                from .models import ConsistencyReport, EvidenceStore, FraudAssessment
+
+                fallback_issues = reasons or ["Complete decision pipeline could not run."]
+                fallback_store = EvidenceStore(
+                    claim_id=claim_id,
+                    domain="auto",
+                    evidences=tuple(evidence),
+                    fraud=FraudAssessment(score=0.0, signals=()),
+                    consistency=ConsistencyReport(status="ambiguous", issues=tuple(fallback_issues)),
+                )
+                evidence_store = fallback_store.to_dict()
+                decision_for_users = None
+                human_review_case = None
+                retrieval = {"clauses": []}
+                image_analysis = {"status": "not_run", "errors": []}
+                status = "needs_human_review"
+            status_message = {
+                "awaiting_human_approval": "Analyse terminée. La recommandation et ses preuves attendent l’approbation d’un gestionnaire.",
+                "fraud_review": "Des signaux ou contradictions nécessitent une revue spécialisée.",
+                "needs_human_review": "Le dossier nécessite une vérification humaine avant la suite.",
+            }[status]
             record = {
                 "claim_id": claim_id,
                 "owner_email": session["email"],
@@ -435,13 +557,28 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "attachments": attachments,
                 "validation": {"status": validation["status"], "errors": validation["errors"], "warnings": validation["warnings"]},
-                "evidence_store": {"claim_id": claim_id, "domain": "auto", "evidences": _json_value(evidence)},
-                "image_analysis": _json_value({key: value for key, value in image_analysis.items() if key != "evidences"}),
-                "human_review_reasons": reasons,
+                "evidence_store": evidence_store,
+                "decision": decision_for_users,
+                "final_decision": None,
+                "retrieval": retrieval,
+                "human_review_case": human_review_case,
+                "image_analysis": _json_value(image_analysis),
+                "human_review_reasons": reasons + (analysis.get("evidence_store", {}).get("consistency", {}).get("issues", []) if analysis and status != "decision_ready" else []),
                 "claim_directory": str(claim_dir.resolve()),
             }
             rows = _load_submissions()
             rows.insert(0, record)
+            _save_submissions(rows)
+            record["client_confirmation_email_status"] = _send_email(
+                session["email"],
+                f"VeriClaim — confirmation du dossier {claim_id}",
+                f"Votre dossier {claim_id} a bien été reçu. Son statut actuel est : {status}. Un gestionnaire doit vérifier les preuves et approuver tout résultat avant sa communication.",
+            )
+            record["admin_notification_email_status"] = _send_email(
+                ADMIN_NOTIFICATION_EMAIL,
+                f"VeriClaim — nouveau dossier {claim_id}",
+                f"Un nouveau dossier {claim_id} a été ajouté à la file de traitement. Statut : {status}.",
+            )
             _save_submissions(rows)
             self._json(201, self._public_submission(record, client_view=True))
         except (ValueError, OSError, StopIteration) as exc:
@@ -454,15 +591,32 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/session":
             self._json(200, _session_payload(self._session()))
             return
+        if parsed.path == "/api/config":
+            self._json(200, {
+                "support_phone": SUPPORT_PHONE,
+                "review_time_estimate": REVIEW_TIME_ESTIMATE,
+                "notice": "Démonstration hackathon ; coordonnées et délais non officiels AXA.",
+            })
+            return
         if parsed.path == "/api/client/claims":
             session = self._require_role("client")
             if session:
                 rows = [row for row in _load_submissions() if row["owner_email"] == session["email"]]
                 self._json(200, {"claims": [self._public_submission(row, client_view=True) for row in rows]})
             return
+        if parsed.path == "/api/client/complaints":
+            session = self._require_role("client")
+            if session:
+                rows = [row for row in _load_complaints() if row["owner_email"] == session["email"]]
+                self._json(200, {"complaints": rows})
+            return
         if parsed.path == "/api/admin/claims":
             if self._require_role("admin"):
                 self._json(200, {"claims": [self._public_submission(row, client_view=False) for row in _load_submissions()]})
+            return
+        if parsed.path == "/api/admin/complaints":
+            if self._require_role("admin"):
+                self._json(200, {"complaints": _load_complaints()})
             return
         if parsed.path == "/api/cases":
             if not self._require_role("admin"):
@@ -563,6 +717,156 @@ class VeriClaimHandler(BaseHTTPRequestHandler):
             session = self._require_role("client")
             if session and self._require_csrf(session):
                 self._create_submission(session)
+            return
+        if parsed.path == "/api/client/complaints":
+            session = self._require_role("client")
+            if not session or not self._require_csrf(session):
+                return
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            subject = str(payload.get("subject", "")).strip()[:120]
+            message = str(payload.get("message", "")).strip()[:3000]
+            claim_id = str(payload.get("claim_id", "")).strip()
+            if len(subject) < 4 or len(message) < 10:
+                self._json(400, {"error": "Indique un sujet et un message suffisamment détaillé."})
+                return
+            if claim_id and not any(
+                row["claim_id"] == claim_id and row["owner_email"] == session["email"]
+                for row in _load_submissions()
+            ):
+                self._json(404, {"error": "Le dossier associé est introuvable."})
+                return
+            complaint = {
+                "complaint_id": "REC-NX-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(2).upper(),
+                "owner_email": session["email"],
+                "claim_id": claim_id or None,
+                "subject": subject,
+                "message": message,
+                "status": "received",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            complaints = _load_complaints()
+            complaints.insert(0, complaint)
+            complaint["client_confirmation_email_status"] = _send_email(
+                session["email"],
+                f"VeriClaim — réclamation {complaint['complaint_id']} reçue",
+                f"Votre réclamation {complaint['complaint_id']} a bien été enregistrée. Un gestionnaire doit la consulter.",
+            )
+            complaint["admin_notification_email_status"] = _send_email(
+                ADMIN_NOTIFICATION_EMAIL,
+                f"VeriClaim — nouvelle réclamation {complaint['complaint_id']}",
+                f"Une réclamation de {session['email']} a été enregistrée. Référence : {complaint['complaint_id']}.",
+            )
+            _save_complaints(complaints)
+            self._json(201, {"complaint": complaint, "support_phone": SUPPORT_PHONE})
+            return
+        review_match = re.fullmatch(r"/api/admin/claims/([^/]+)/review", parsed.path)
+        if review_match:
+            session = self._require_role("admin")
+            if not session or not self._require_csrf(session):
+                return
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            action = payload.get("action", "approve")
+            rows = _load_submissions()
+            item = next((row for row in rows if row["claim_id"] == review_match.group(1)), None)
+            if not item:
+                self._json(404, {"error": "Claim not found."})
+                return
+            if action == "complete_call":
+                final = item.get("final_decision") or {}
+                if final.get("delivery_channel") != "call" or item.get("status") != "decision_call_pending":
+                    self._json(400, {"error": "Aucune communication téléphonique n’attend d’être confirmée."})
+                    return
+                final["notification_status"] = "call_recorded_by_human_agent"
+                final["communicated_at"] = datetime.now(timezone.utc).isoformat()
+                item["status"] = "decision_sent"
+                item["status_message"] = "Un gestionnaire a enregistré la communication du résultat par téléphone."
+            elif action == "retry_email":
+                final = item.get("final_decision") or {}
+                if final.get("delivery_channel") != "email" or item.get("status") != "decision_email_pending":
+                    self._json(400, {"error": "Aucun email de résultat n’attend une nouvelle tentative."})
+                    return
+                mail_status = _send_email(
+                    item["owner_email"],
+                    f"VeriClaim — résultat du dossier {item['claim_id']}",
+                    f"Un gestionnaire a validé le résultat de votre dossier {item['claim_id']} : {final['decision']}. Cette application est une démonstration du hackathon, pas un service AXA réel.",
+                )
+                final["notification_status"] = mail_status
+                if mail_status == "sent":
+                    final["communicated_at"] = datetime.now(timezone.utc).isoformat()
+                    item["status"] = "decision_sent"
+                    item["status_message"] = "Le résultat a été envoyé par email après validation humaine."
+                else:
+                    item["status_message"] = "Nouvelle tentative impossible ; l’email reste en attente."
+            elif action == "approve":
+                outcome = payload.get("outcome")
+                channel = payload.get("delivery_channel")
+                if outcome not in {"covered", "not_covered", "undetermined"}:
+                    self._json(400, {"error": "Choisissez une issue valide pour la décision humaine."})
+                    return
+                if channel not in {"email", "call"}:
+                    self._json(400, {"error": "Choisissez une communication par email ou par appel."})
+                    return
+                final = {
+                    "decision": outcome,
+                    "approved_by": session["email"],
+                    "approved_at": datetime.now(timezone.utc).isoformat(),
+                    "delivery_channel": channel,
+                }
+                if channel == "email":
+                    mail_status = _send_email(
+                        item["owner_email"],
+                        f"VeriClaim — résultat du dossier {item['claim_id']}",
+                        f"Un gestionnaire a validé le résultat de votre dossier {item['claim_id']} : {outcome}. Cette application est une démonstration du hackathon, pas un service AXA réel.",
+                    )
+                    final["notification_status"] = mail_status
+                    if mail_status == "sent":
+                        item["status"] = "decision_sent"
+                        item["status_message"] = "Le résultat a été approuvé par un gestionnaire et envoyé par email."
+                    else:
+                        item["status"] = "decision_email_pending"
+                        item["status_message"] = "Le gestionnaire a approuvé le résultat, mais l’email reste à envoyer."
+                else:
+                    final["notification_status"] = "call_pending"
+                    item["status"] = "decision_call_pending"
+                    item["status_message"] = "Le résultat est approuvé et attend une communication téléphonique par le gestionnaire."
+                item["final_decision"] = final
+            else:
+                self._json(400, {"error": "Unsupported review action."})
+                return
+            _save_submissions(rows)
+            self._json(200, self._public_submission(item, client_view=False))
+            return
+        complaint_status_match = re.fullmatch(r"/api/admin/complaints/([^/]+)/status", parsed.path)
+        if complaint_status_match:
+            session = self._require_role("admin")
+            if not session or not self._require_csrf(session):
+                return
+            try:
+                payload = self._read_json()
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            new_status = payload.get("status")
+            if new_status not in {"in_review", "resolved"}:
+                self._json(400, {"error": "Unsupported complaint status."})
+                return
+            complaints = _load_complaints()
+            item = next((row for row in complaints if row["complaint_id"] == complaint_status_match.group(1)), None)
+            if not item:
+                self._json(404, {"error": "Complaint not found."})
+                return
+            item["status"] = new_status
+            item["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _save_complaints(complaints)
+            self._json(200, {"complaint": item})
             return
         status_match = re.fullmatch(r"/api/admin/claims/([^/]+)/status", parsed.path)
         if status_match:
